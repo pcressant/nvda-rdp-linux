@@ -3,12 +3,12 @@
 #
 # - server: GNOME with GDM's remote login through GNOME Remote Desktop, Orca
 #   on the login screen, and services.nvda-rdp-server;
-# - client: xfreerdp with the nvda-rdp-dvc plugin and nvda-rdp-client, whose
+# - client: xfreerdp with FreeRDP's rdaccess channel and nvda-rdp-client, whose
 #   Speech Dispatcher records what it is asked to speak.
 #
 # The client connects to the server's remote login screen. Orca speaks there
 # through the nvda-rdp Speech Dispatcher of the greeter session, the channel
-# library in GNOME Remote Desktop, the RDP connection, the plugin and the
+# library in GNOME Remote Desktop, the RDP connection, its channel and the
 # client, and its text must reach the client's Speech Dispatcher. Orca's
 # braille goes the same way through the nvda-rdp BrlAPI server: the server
 # must learn the client's display size and the client must receive cells that
@@ -100,6 +100,18 @@ in
           "display-manager.service"
         ];
       };
+
+      # GDM 51 asks polkit before it creates a remote display, and GNOME
+      # Remote Desktop 51.0 lacks the rule for its own daemon. Upstream's rule
+      # (gnome-remote-desktop 01d6d760); remove it once nixpkgs has it.
+      security.polkit.extraConfig = ''
+        polkit.addRule(function(action, subject) {
+          if (action.id === "org.gnome.displaymanager.displayfactory.manage-user-displays" &&
+              subject.user === "gnome-remote-desktop" &&
+              subject.system_unit === "gnome-remote-desktop.service")
+            return polkit.Result.YES;
+        });
+      '';
 
       # GNOME Remote Desktop logs at WARN by default; the test reads the
       # channel library's INFO and DEBUG lines.
@@ -220,17 +232,17 @@ in
           client.succeed("${inUser "start nvda-rdp-client.service"}")
           wait_or_dump(
               client,
-              "test -S /run/user/${toString alice.uid}/nvda-rdp-linux/speech.sock",
+              "test -S /run/user/${toString alice.uid}/rdaccess/speech.sock",
               ["nvda-rdp-client.service", "recording-speechd.service"],
               60,
           )
 
       with subtest("Connect to the remote login screen"):
           command = (
-              # su does not set XDG_RUNTIME_DIR, where the plugin finds the
+              # su does not set XDG_RUNTIME_DIR, where the channel finds the
               # client's sockets.
               "DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/${toString alice.uid}"
-              " xfreerdp /v:server /cert:ignore /from-stdin /dvc:nvda-rdp-dvc"
+              " xfreerdp /v:server /cert:ignore /from-stdin /dvc:rdaccess"
               " < ${clientCredentials} > /tmp/xfreerdp.log 2>&1"
           )
           client.succeed(f"su - ${alice.name} -c {shlex.quote(command)} >&2 &")

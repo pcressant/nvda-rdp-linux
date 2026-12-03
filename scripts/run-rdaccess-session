@@ -19,7 +19,7 @@ nix develop --command bash -c '
   fi
   stdbuf -oL -eL xfreerdp \
     "${rdp_target[@]}" \
-    /dvc:nvda-rdp-dvc \
+    /dvc:rdaccess \
     /from-stdin:force \
     /cert:tofu \
     /sound:sys:pulse \

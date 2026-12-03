@@ -114,6 +114,19 @@ def write_file(vm: distro_vm.VM, path: str, text: str, mode: str = "644") -> Non
     )
 
 
+# GDM 51 asks polkit before it creates a remote display, and GNOME Remote
+# Desktop 51.0 lacks the rule for its own daemon. Upstream's rule
+# (gnome-remote-desktop 01d6d760, in 51.1); remove it once Debian has it.
+REMOTE_DISPLAY_RULE = """\
+polkit.addRule(function(action, subject) {
+  if (action.id === "org.gnome.displaymanager.displayfactory.manage-user-displays" &&
+      subject.user === "gnome-remote-desktop" &&
+      subject.system_unit === "gnome-remote-desktop.service")
+    return polkit.Result.YES;
+});
+"""
+
+
 def set_up_server(distribution: Distribution, vm: distro_vm.VM, dist: Path) -> None:
     distribution.upgrade(vm, *distribution.server_tools)
     install(distribution, vm, dist, distribution.common, distribution.server)
@@ -125,6 +138,7 @@ def set_up_server(distribution: Distribution, vm: distro_vm.VM, dist: Path) -> N
         "/etc/systemd/user/gnome-remote-desktop-handover.service.d/nvda-rdp-test.conf",
         "[Service]\nEnvironment=WLOG_FILTER=nvda-rdp.grd-preload:DEBUG\n",
     )
+    write_file(vm, "/etc/polkit-1/rules.d/20-nvda-rdp-test.rules", REMOTE_DISPLAY_RULE)
     # GDM's remote login, configured as GNOME Remote Desktop documents it.
     tls = "/var/lib/gnome-remote-desktop/tls"
     vm.run(

@@ -18,13 +18,16 @@ The French translation of this page is [README.fr.md](README.fr.md).
 
 It has two parts:
 
-* a small FreeRDP plugin (`nvda-rdp-dvc`) that only transports the
-  `NVDA-SPEECH` and `NVDA-BRAILLE` channels to local Unix sockets;
+* a FreeRDP channel that only transports `NVDA-SPEECH` and `NVDA-BRAILLE` to
+  local Unix sockets: FreeRDP's own `rdaccess` channel, part of FreeRDP from
+  3.35 on when it is built with `-DCHANNEL_RDACCESS=ON`, or this project's
+  plugin `nvda-rdp-dvc` for a FreeRDP without it;
 * a Python client (`nvda-rdp-client`) that implements the RDAccess protocol
   and renders it with Speech Dispatcher, PipeWire and BRLTTY.
 
 Both `xfreerdp` and Remmina can be used, as long as they use a FreeRDP that
-contains the plugin.
+contains one of them: `rdaccess` with the Nix packages, `nvda-rdp-dvc` with the
+Arch Linux and Debian ones. The client serves both.
 
 ### Features
 
@@ -42,11 +45,13 @@ contains the plugin.
   synchronization, connection notifications;
 * one user service for both channels, which keeps working if Speech
   Dispatcher or BRLTTY is unavailable and reconnects to BRLTTY on its own;
-  the plugin reconnects to the service when it restarts during a session.
+  the channel reconnects to the service when it restarts during a session.
 
 Logs stay short at the default `INFO` level. Spoken text, braille cells and
-gestures are only logged with `--log-level DEBUG`; the plugin dumps every DVC
-block only when `NVDA_RDP_DVC_DEBUG` is set in the RDP client's environment.
+gestures are only logged with `--log-level DEBUG`. The channel dumps DVC blocks
+only with `/log-filters:com.freerdp.channels.rdaccess.client:TRACE`
+(`rdaccess`) or `NVDA_RDP_DVC_DEBUG` in the RDP client's environment
+(`nvda-rdp-dvc`).
 
 The voice and message language follows the locale (`LC_ALL`, `LC_MESSAGES`,
 `LANG`) unless `--language` is given.
@@ -64,8 +69,9 @@ RDAccess 1.x is not supported.
 ### Use
 
 Enable the client and, in your RDP client, add the dynamic virtual channel
-`nvda-rdp-dvc` (`/dvc:nvda-rdp-dvc` for `xfreerdp3`, "Dynamic virtual
-channel" in Remmina's advanced settings):
+(`/dvc:` for `xfreerdp`, "Dynamic virtual channel" in Remmina's advanced
+settings): `rdaccess` with the Nix packages, `nvda-rdp-dvc` with the Arch
+Linux and Debian ones:
 
 ```bash
 systemctl --user enable --now nvda-rdp-client.service

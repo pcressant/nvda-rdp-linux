@@ -22,8 +22,8 @@ set +e
 nix develop --command bash -c '
   set -euo pipefail
 
-  socket_path=${NVDA_RDP_SOCKET:-"$XDG_RUNTIME_DIR/nvda-rdp-linux/speech.sock"}
-  braille_socket_path=${NVDA_RDP_BRAILLE_SOCKET:-"$XDG_RUNTIME_DIR/nvda-rdp-linux/braille.sock"}
+  socket_path=${NVDA_RDP_SOCKET:-"$XDG_RUNTIME_DIR/rdaccess/speech.sock"}
+  braille_socket_path=${NVDA_RDP_BRAILLE_SOCKET:-"$XDG_RUNTIME_DIR/rdaccess/braille.sock"}
   read -r -a client_options <<< "$RDACCESS_CLIENT_OPTIONS"
   client_pid=""
   cleanup() {
@@ -68,7 +68,7 @@ nix develop --command bash -c '
   set +e
   printf "%s\n" "$rdp_password" | stdbuf -oL -eL xfreerdp \
     "${rdp_target[@]}" \
-    /dvc:nvda-rdp-dvc \
+    "/dvc:rdaccess,speech:$socket_path,braille:$braille_socket_path" \
     /from-stdin:force \
     /cert:tofu \
     /sound:sys:pulse \

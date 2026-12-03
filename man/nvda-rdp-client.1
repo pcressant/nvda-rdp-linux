@@ -18,7 +18,9 @@ An RDP client built on FreeRDP 3, such as
 .BR xfreerdp3 (1)
 or
 .BR remmina (1),
-loads the
+loads a channel,
+.B rdaccess
+(part of FreeRDP from 3.35 on, if enabled) or the
 .B nvda-rdp-dvc
 plugin, which passes both channels to
 .B nvda-rdp-client
@@ -155,26 +157,40 @@ Default of
 .BR \-\-nvda\-waves\-dir .
 .TP
 .B XDG_RUNTIME_DIR
-Directory of the sockets shared with the plugin; the RDP client must run with
+Directory of the sockets shared with the FreeRDP channel; the RDP client must run with
 the same value.
 .TP
 .BR NVDA_RDP_SOCKET ", " NVDA_RDP_BRAILLE_SOCKET
 Paths of the speech and braille sockets, instead of the default ones. The
-plugin reads the same variables.
+.B nvda-rdp-dvc
+plugin reads the same variables;
+.B rdaccess
+takes the paths as options:
+.BR /dvc:rdaccess,speech:\fIPATH\fB,braille:\fIPATH\fR .
 .TP
 .BR LC_ALL ", " LC_MESSAGES ", " LANG
 Default language.
 .TP
 .B NVDA_RDP_DVC_DEBUG
-Read by the plugin, in the RDP client's environment: when set, every block
+Read by the
+.B nvda-rdp-dvc
+plugin, in the RDP client's environment: when set, every block
 of the two channels is logged with a hex dump.
 .SH FILES
+.TP
+.I $XDG_RUNTIME_DIR/rdaccess/speech.sock
+.TQ
+.I $XDG_RUNTIME_DIR/rdaccess/braille.sock
+Sockets the
+.B rdaccess
+channel connects to; their directory has mode 0700 and the sockets 0600.
 .TP
 .I $XDG_RUNTIME_DIR/nvda-rdp-linux/speech.sock
 .TQ
 .I $XDG_RUNTIME_DIR/nvda-rdp-linux/braille.sock
-Sockets the plugin connects to; their directory has mode 0700 and the
-sockets 0600.
+The same for the
+.B nvda-rdp-dvc
+plugin.
 .TP
 .I /usr/lib/systemd/user/nvda-rdp-client.service
 The user service.
@@ -202,13 +218,19 @@ Connect with xfreerdp3 (xfreerdp on NixOS), which asks for the password:
 .PP
 .RS
 .nf
-xfreerdp3 /v:HOST /u:USER /dvc:nvda\-rdp\-dvc /sound:sys:pulse +f
+xfreerdp3 /v:HOST /u:USER /dvc:rdaccess /sound:sys:pulse +f
 .fi
 .RE
 .PP
 In Remmina, set "Dynamic virtual channel" to
-.B nvda-rdp-dvc
+.B rdaccess
 in the advanced settings of the RDP connection.
+.PP
+With the plugin of the Arch Linux and Debian packages, use
+.B nvda-rdp-dvc
+instead of
+.B rdaccess
+in both cases.
 .PP
 Let the remote NVDA change the local voice, and play NVDA's sounds, with the
 file

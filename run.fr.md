@@ -30,7 +30,7 @@ Windows NVDA/RDAccess
         |
         | NVDA-SPEECH and NVDA-BRAILLE DVCs
         v
-FreeRDP + C plugin
+FreeRDP channel (rdaccess, or the nvda-rdp-dvc plugin)
         |
         | framed Unix socket
         v
@@ -43,25 +43,29 @@ Python client (one process, one thread per channel)
         +--> BrlAPI --> BRLTTY (cells out, display keys back to NVDA)
 ```
 
-Le greffon C s'occupe de FreeRDP, des canaux virtuels dynamiques (DVC) et du
+Le canal FreeRDP s'occupe des canaux virtuels dynamiques (DVC) et du
 transport IPC. Le processus du client Python écoute sur une socket par DVC,
 reconstitue les messages JSON Lines, implémente le côté client de RDAccess et
 dialogue avec Speech Dispatcher, PipeWire et BRLTTY.
 
-Le greffon ne contient aucune logique RDAccess et ne produit aucun octet de
-niveau applicatif. Il transporte les données dans les deux sens ; avec
-`NVDA_RDP_DVC_DEBUG` défini dans l'environnement du client RDP, il journalise
-aussi chaque bloc avec un vidage hexadécimal. Il se reconnecte à la socket du
+Il en existe deux réalisations, avec les mêmes trames : le canal `rdaccess` de
+FreeRDP (`channels/rdaccess` dans FreeRDP), utilisé par les paquets Nix, et le
+greffon `nvda-rdp-dvc` de ce projet, utilisé par les paquets Arch Linux et
+Debian. Le client écoute pour les deux, dans `$XDG_RUNTIME_DIR/rdaccess/` et
+`$XDG_RUNTIME_DIR/nvda-rdp-linux/`, et sert une connexion à la fois par DVC.
+
+Le canal ne contient aucune logique RDAccess et ne produit aucun octet de
+niveau applicatif. Il transporte les données dans les deux sens. Il se reconnecte à la socket du
 client quand celui-ci redémarre pendant une session. Le client Python envoie XON à chaque connexion,
 puis mène la négociation `protocolVersion=2` et les réponses propres à chaque
 canal.
 
 Fichiers principaux :
 
-* `flake.nix` : environnement Nix et variante de FreeRDP contenant le
-  greffon ;
-* `freerdp-plugin/nvda_rdp_dvc.c` : fonctions de rappel DVC et pont vers les
-  sockets Unix ;
+* `flake.nix` : environnement Nix et variante de FreeRDP avec le
+  canal `rdaccess` ;
+* `freerdp-plugin/nvda_rdp_dvc.c` : le greffon `nvda-rdp-dvc`, pour un FreeRDP
+  sans `rdaccess` ;
 * `freerdp-plugin/CMakeLists.txt` : configuration de construction du module
   FreeRDP ;
 * `nvda_rdp_linux/app.py` : point d'entrée du client
@@ -74,7 +78,7 @@ Fichiers principaux :
   * `speech.py` : vocabulaire de `NVDA-SPEECH` et commandes de prosodie ;
   * `braille.py` : vocabulaire de `NVDA-BRAILLE`, cellules et gestes ;
   * `settings.py` : encodage JSON des paramètres de pilote de NVDA ;
-* `nvda_rdp_linux/client/ipc.py` : socket Unix du greffon FreeRDP ;
+* `nvda_rdp_linux/client/ipc.py` : sockets Unix du canal FreeRDP ;
 * `nvda_rdp_linux/client/session.py` : négociation du client et attributs
   génériques (`supportedSettings`, versions, `capsLockToggle`) ;
 * `nvda_rdp_linux/client/protocol.py` : messages de `NVDA-SPEECH` et rendu des
@@ -109,12 +113,12 @@ Depuis la racine du dépôt :
 nix develop
 ```
 
-Le shell contient FreeRDP 3.30.0 avec le greffon installé, GCC, CMake, Ninja,
+Le shell contient FreeRDP avec le canal `rdaccess`, GCC, CMake, Ninja,
 pkg-config, Python, pytest, Ruff, clang-format, clangd, Speech
 Dispatcher 0.12.1, BRLTTY, `pw-play` de PipeWire, `xdotool` et `xset`.
 
-Après une modification du greffon, relancer `nix develop` peut reconstruire la
-variante locale de FreeRDP. Le premier lancement peut donc être plus long.
+Le premier lancement construit la variante locale de FreeRDP et peut donc être
+plus long.
 
 Les répertoires `build/` et `build-*` sont locaux et ignorés par Git. Ils
 peuvent être recréés à tout moment sans entrer dans un commit.
@@ -142,11 +146,11 @@ ldd -r build/dev/libnvda-rdp-dvc-client.so
 
 La sortie ne doit contenir ni `not found` ni `undefined symbol`.
 
-Remarque : le FreeRDP 3.30 de la flake utilise des chemins absolus pour ses
-modules. Le fichier construit sous `build/dev` sert aux vérifications de
-développement, mais le `xfreerdp` du shell charge la copie installée dans la
-variante Nix `freerdp-with-nvda-rdp`. Sortez de `nix develop` et rentrez-y
-pour reconstruire cette variante après une modification du code C.
+Remarque : FreeRDP ne charge les modules que depuis son propre répertoire
+d'installation. Le fichier construit sous `build/dev` sert aux vérifications de
+développement, mais le `xfreerdp` du shell ne le charge pas : il a le canal
+`rdaccess` à la place. Les tests en VM d'Arch Linux et de Debian
+(`docs/packaging.fr.md`) utilisent le greffon.
 
 ## Lancer les tests sans RDP
 
@@ -234,7 +238,7 @@ Réglages importants de FreeRDP utilisés par le script :
 /v:windows-remote
 /u:username
 /d:workgroup
-/dvc:nvda-rdp-dvc
+/dvc:rdaccess,speech:<socket>,braille:<socket>
 /sound:sys:pulse
 /kbd:layout:0x0000040C
 +f
@@ -258,9 +262,9 @@ systemctl --user enable --now nvda-rdp-client.service
 
 Sous NixOS, l'`overlays.default` de la flake ajoute `nvda-rdp-client`,
 `freerdp-with-nvda-rdp` et `remmina-with-nvda-rdp` aux `pkgs` de la
-configuration (son nixpkgs et ses overlays). `overlays.brltty` est la
-surcharge facultative de BRLTTY avec Polkit. NixOS ignore la section
-`[Install]` de l'unité, la cible est donc fixée dans la configuration :
+configuration (son nixpkgs et ses overlays). L'accès à BrlAPI demande un BRLTTY
+construit avec Polkit, ce que fait nixpkgs depuis NixOS 26.11. NixOS ignore la
+section `[Install]` de l'unité, la cible est donc fixée dans la configuration :
 
 ```nix
 nixpkgs.overlays = [ inputs.nvda-rdp-linux.overlays.default ];
@@ -355,10 +359,8 @@ l'utilisateur). Cela ne dépend pas de ce projet. Au choix :
 
 ## Utiliser Remmina
 
-Remmina est utilisé sans modification. FreeRDP ne charge les greffons de
-canaux que depuis son propre répertoire d'installation : Remmina doit donc
-être construit avec la variante de FreeRDP qui contient le greffon. La flake
-la fournit :
+Remmina est utilisé sans modification, mais doit être construit avec un FreeRDP
+qui contient le canal. La flake le fournit :
 
 ```bash
 nix run .#remmina-with-nvda-rdp
@@ -372,14 +374,15 @@ utilise aussi. Les tests en VM le vérifient avec `xfreerdp3` ; le Remmina
 d'Arch Linux a aussi servi en vraie session.
 
 Dans le profil de connexion RDP, onglet Avancé, mettre dans « Dynamic
-virtual channel » (canal virtuel dynamique) :
+virtual channel » (canal virtuel dynamique), avec les paquets Nix :
 
 ```text
-nvda-rdp-dvc
+rdaccess
 ```
 
-C'est l'équivalent de `/dvc:nvda-rdp-dvc` pour `xfreerdp` (clé `dvc` du
-fichier `.remmina`). L'audio, la disposition du clavier et le plein écran se
+ou `nvda-rdp-dvc` avec les paquets Arch Linux et Debian. C'est l'équivalent de
+`/dvc:` pour `xfreerdp` (clé `dvc` du fichier `.remmina`). Les profils créés pour
+les paquets Nix jusqu'à la 0.5.0 contiennent `nvda-rdp-dvc` et sont à modifier. L'audio, la disposition du clavier et le plein écran se
 règlent dans le profil Remmina. Le client doit tourner avant la connexion,
 de préférence comme service utilisateur (voir plus haut).
 
@@ -404,7 +407,9 @@ python -m nvda_rdp_linux --log-level DEBUG
 Le client doit indiquer qu'il écoute sur :
 
 ```text
+$XDG_RUNTIME_DIR/rdaccess/speech.sock
 $XDG_RUNTIME_DIR/nvda-rdp-linux/speech.sock
+$XDG_RUNTIME_DIR/rdaccess/braille.sock
 $XDG_RUNTIME_DIR/nvda-rdp-linux/braille.sock
 ```
 
@@ -425,7 +430,7 @@ xfreerdp \
   /v:windows-remote \
   /u:username \
   /d:workgroup \
-  /dvc:nvda-rdp-dvc \
+  /dvc:rdaccess \
   /from-stdin:force \
   /cert:tofu \
   /sound:sys:pulse \
@@ -437,9 +442,8 @@ xfreerdp \
 ```
 
 Le client Python doit être démarré avant FreeRDP. Si une socket est
-indisponible, le greffon continue d'afficher les blocs du DVC correspondant
-pour le diagnostic, mais aucune réponse de négociation du client ne sera
-renvoyée sur ce canal.
+indisponible, le canal abandonne les blocs du DVC correspondant et réessaie
+chaque seconde ; la négociation commence quand le client est joint.
 
 ## Régler la voix
 
@@ -574,19 +578,20 @@ logs/rdaccess-speech-session.log
 logs/nvda-rdp-client.log
 ```
 
-Le premier contient les messages de FreeRDP, de drdynvc et du greffon C. Le
+Le premier contient les messages de FreeRDP, de drdynvc et du canal `rdaccess`. Le
 second contient ceux du client : protocole de parole, Speech Dispatcher,
 négociation braille, cellules et gestes. Avec le service utilisateur, le
 journal du client est dans le journal système
 (`journalctl --user -u nvda-rdp-client`).
 
 Aux niveaux par défaut, les journaux restent courts et ne contiennent aucun
-contenu. Les lignes par bloc du greffon (`received`, `forwarded`)
-n'apparaissent qu'avec `NVDA_RDP_DVC_DEBUG=1` dans l'environnement du client
-RDP, et le texte dit, les cellules braille et les gestes du client qu'avec
-`--log-level DEBUG` (pour le lanceur :
-`RDACCESS_CLIENT_OPTIONS="--log-level DEBUG"`). Les vérifications ci-dessous
-demandent les deux ; gardez ces journaux privés.
+contenu. Les blocs reçus par le canal ne sont vidés qu'avec
+`/log-filters:com.freerdp.channels.rdaccess.client:TRACE` (pour le greffon
+`nvda-rdp-dvc` : `NVDA_RDP_DVC_DEBUG=1` dans l'environnement du client RDP), et
+le texte dit, les cellules braille et les gestes du client n'apparaissent
+qu'avec `--log-level DEBUG` (pour le lanceur :
+`RDACCESS_CLIENT_OPTIONS="--log-level DEBUG"`). Les vérifications du protocole
+ci-dessous demandent ce dernier ; gardez ces journaux privés.
 
 Suivre les deux journaux pendant une session :
 
@@ -594,22 +599,18 @@ Suivre les deux journaux pendant une session :
 tail -F logs/rdaccess-speech-session.log logs/nvda-rdp-client.log
 ```
 
-Vérifier rapidement la négociation et l'IPC :
+Vérifier rapidement la connexion au client :
 
 ```bash
-rg -n 'NVDA-SPEECH|connected IPC|delegated client|forwarded .* IPC|failed' \
+rg -n 'NVDA-(SPEECH|BRAILLE)|rdaccess|failed' \
   logs/rdaccess-speech-session.log
 ```
 
 Sortie attendue quand tout va bien :
 
 ```text
-connected IPC socket .../nvda-rdp-linux/speech.sock
-received 22 bytes
-forwarded 22 IPC bytes to DVC
-received 69 bytes
-received 55 bytes
-forwarded 68 IPC bytes to DVC
+[NVDA-SPEECH] connected to .../rdaccess/speech.sock
+[NVDA-BRAILLE] connected to .../rdaccess/braille.sock
 ```
 
 Vérifier le protocole et le chemin de la parole :
@@ -698,7 +699,8 @@ nix develop --command xfreerdp /list:kbd
 
 Pour expérimenter sans mélanger les responsabilités :
 
-* transport DVC ou connexion des sockets : `freerdp-plugin/nvda_rdp_dvc.c` ;
+* transport DVC ou connexion des sockets : `channels/rdaccess` dans FreeRDP, et
+  `freerdp-plugin/nvda_rdp_dvc.c` ;
 * trames IPC : `nvda_rdp_linux/common/framing.py` et
   `nvda_rdp_linux/client/ipc.py` ;
 * format partagé avec le serveur : `nvda_rdp_linux/common/` ;

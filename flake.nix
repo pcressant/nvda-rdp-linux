@@ -15,33 +15,34 @@
         system:
         import nixpkgs {
           inherit system;
-          overlays = [
-            self.overlays.brltty
-            self.overlays.default
-          ];
+          overlays = [ self.overlays.default ];
         };
+      # FreeRDP with its rdaccess channel (/dvc:rdaccess), which FreeRDP builds
+      # only on request. The channel is part of FreeRDP from 3.35 on; older
+      # releases get its directory from the merge of FreeRDP/FreeRDP#14363.
       mkFreerdpWithNvdaRdp =
         pkgs:
+        let
+          inherit (pkgs) lib;
+          rdaccessSource = pkgs.fetchFromGitHub {
+            owner = "FreeRDP";
+            repo = "FreeRDP";
+            rev = "32dad383c11ead517d93322fe58eb71ce1f25b48";
+            sparseCheckout = [ "channels/rdaccess" ];
+            hash = "sha256-K8IqhbQ/O9SCm8XozdpLzWZ+XZVrrL0ktLDWvYxbg6Q=";
+          };
+        in
         pkgs.freerdp.overrideAttrs (old: {
           pname = "freerdp-with-nvda-rdp";
-          nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [
-            pkgs.cmake
-            pkgs.ninja
-            pkgs.pkg-config
+          postPatch =
+            (old.postPatch or "")
+            + lib.optionalString (lib.versionOlder old.version "3.35") ''
+              cp -r --no-preserve=mode ${rdaccessSource}/channels/rdaccess channels/
+            '';
+          cmakeFlags = old.cmakeFlags ++ [
+            (lib.cmakeBool "CHANNEL_RDACCESS" true)
+            (lib.cmakeBool "CHANNEL_RDACCESS_CLIENT" true)
           ];
-          # Only the plugin directory is hashed, so changes elsewhere in the
-          # repository do not rebuild FreeRDP (and Remmina).
-          postInstall = (old.postInstall or "") + ''
-            cmake \
-              -S ${./freerdp-plugin} \
-              -B "$TMPDIR/nvda-rdp-dvc-build" \
-              -G Ninja \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_INSTALL_PREFIX="$out" \
-              -DCMAKE_PREFIX_PATH="$out;${pkgs.zlib.dev}"
-            cmake --build "$TMPDIR/nvda-rdp-dvc-build"
-            cmake --install "$TMPDIR/nvda-rdp-dvc-build"
-          '';
         });
 
       # Runtime environment shared by the dev shell and the packaged clients.
@@ -167,21 +168,18 @@
     in
     {
       # Packages built from the consumer's nixpkgs, so that a NixOS
-      # configuration uses its own nixpkgs and overlays (BRLTTY included).
+      # configuration uses its own nixpkgs and overlays (BRLTTY included; BrlAPI
+      # access needs a BRLTTY built with Polkit, as in NixOS 26.11).
       overlays.default = final: prev: {
         nvda-rdp-client = mkClient final;
         nvda-rdp-grd-preload = mkGrdPreload final;
         nvda-rdp-server = mkServer final;
         freerdp-with-nvda-rdp = mkFreerdpWithNvdaRdp final;
         # Unmodified Remmina built against the FreeRDP variant that contains
-        # the plugin; enable it with the connection's advanced setting
-        # "Dynamic virtual channel" = nvda-rdp-dvc.
+        # the channel; enable it with the connection's advanced setting
+        # "Dynamic virtual channel" = rdaccess.
         remmina-with-nvda-rdp = final.remmina.override { freerdp = final.freerdp-with-nvda-rdp; };
       };
-
-      # BRLTTY with Polkit, for BrlAPI access; not part of overlays.default so
-      # that configurations keep control over their own BRLTTY.
-      overlays.brltty = import ./overlays/brltty.nix;
 
       # services.nvda-rdp-server, for a GNOME machine reached over RDP through
       # GNOME Remote Desktop. Needs no overlay.

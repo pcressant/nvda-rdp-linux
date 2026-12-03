@@ -19,13 +19,17 @@ deux côtés d'une connexion RDP :
 
 Il a deux parties :
 
-* un petit greffon FreeRDP (`nvda-rdp-dvc`) qui ne fait que transporter les
-  canaux `NVDA-SPEECH` et `NVDA-BRAILLE` vers des sockets Unix locales ;
+* un canal FreeRDP qui ne fait que transporter `NVDA-SPEECH` et
+  `NVDA-BRAILLE` vers des sockets Unix locales : le canal `rdaccess` de
+  FreeRDP, présent à partir de la 3.35 s'il est compilé avec
+  `-DCHANNEL_RDACCESS=ON`, ou le greffon `nvda-rdp-dvc` de ce projet pour un
+  FreeRDP qui ne l'a pas ;
 * un client Python (`nvda-rdp-client`) qui implémente le protocole RDAccess
   et le restitue avec Speech Dispatcher, PipeWire et BRLTTY.
 
 `xfreerdp` comme Remmina conviennent, pourvu qu'ils utilisent un FreeRDP qui
-contient le greffon.
+contient l'un des deux : `rdaccess` avec les paquets Nix, `nvda-rdp-dvc` avec
+ceux d'Arch Linux et de Debian. Le client sert les deux.
 
 ### Fonctionnalités
 
@@ -46,13 +50,14 @@ contient le greffon.
   synchronisation du verrouillage des majuscules, annonces de connexion ;
 * un seul service utilisateur pour les deux canaux, qui continue de
   fonctionner si Speech Dispatcher ou BRLTTY est indisponible et se reconnecte
-  seul à BRLTTY ; le greffon se reconnecte au service quand celui-ci redémarre
+  seul à BRLTTY ; le canal se reconnecte au service quand celui-ci redémarre
   pendant une session.
 
 Les journaux restent courts au niveau `INFO` par défaut. Le texte dit, les
 cellules braille et les gestes ne sont journalisés qu'avec
-`--log-level DEBUG` ; le greffon ne vide chaque bloc DVC que si
-`NVDA_RDP_DVC_DEBUG` est défini dans l'environnement du client RDP.
+`--log-level DEBUG`. Le canal ne vide les blocs DVC qu'avec
+`/log-filters:com.freerdp.channels.rdaccess.client:TRACE` (`rdaccess`) ou
+`NVDA_RDP_DVC_DEBUG` dans l'environnement du client RDP (`nvda-rdp-dvc`).
 
 La langue de la voix et des messages suit la locale (`LC_ALL`,
 `LC_MESSAGES`, `LANG`), sauf si `--language` est donné.
@@ -72,8 +77,9 @@ RDAccess 1.x n'est pas pris en charge.
 ### Utilisation
 
 Activez le client et, dans votre client RDP, ajoutez le canal virtuel
-dynamique `nvda-rdp-dvc` (`/dvc:nvda-rdp-dvc` pour `xfreerdp3`, « Dynamic
-virtual channel » dans les réglages avancés de Remmina) :
+dynamique (`/dvc:` pour `xfreerdp`, « Dynamic virtual channel » dans les
+réglages avancés de Remmina) : `rdaccess` avec les paquets Nix,
+`nvda-rdp-dvc` avec ceux d'Arch Linux et de Debian :
 
 ```bash
 systemctl --user enable --now nvda-rdp-client.service

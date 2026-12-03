@@ -19,6 +19,8 @@ One source gives four packages, with the same names on every distribution
 The client depends on the common package and the plugin; the server depends
 on the common package only. The plugin is linked to the FreeRDP 3 release it
 was built against and must be rebuilt when the distribution upgrades FreeRDP.
+It is no longer needed once the distribution's FreeRDP (3.35 or later) is built
+with `-DCHANNEL_RDACCESS=ON`.
 
 The man pages are under `man/`, their French translations under `man/fr/`.
 Files shared by the server packages of every distribution are under
@@ -30,11 +32,10 @@ paths of each distribution.
 | Output | Content |
 | --- | --- |
 | `packages.<system>.client` | `nvda-rdp-client` with its runtime dependencies, its user unit and man page |
-| `packages.<system>.freerdp-with-nvda-rdp` | FreeRDP containing the plugin |
+| `packages.<system>.freerdp-with-nvda-rdp` | FreeRDP with its `rdaccess` channel enabled, backported before 3.35 |
 | `packages.<system>.remmina-with-nvda-rdp` | an unmodified Remmina built against it |
 | `packages.<system>.server`, `grd-preload` | the server and its channel library |
 | `overlays.default` | the same packages, built with the consumer's nixpkgs |
-| `overlays.brltty` | optional BRLTTY override with Polkit |
 | `nixosModules.server` | `services.nvda-rdp-server` |
 | `checks.<system>.server` | system test in NixOS VMs |
 | `apps.x86_64-linux.{build,test}-{arch,debian}` | builds and tests in VMs of the distributions |

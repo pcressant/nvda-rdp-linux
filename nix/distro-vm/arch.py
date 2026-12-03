@@ -45,6 +45,9 @@ class Arch(system_test.Distribution):
         )
         vm.run(f"sudo pacman -Syu --noconfirm --needed {' '.join(packages)} >/dev/null")
         vm.run("pacman -Q linux pacman python freerdp 2>/dev/null; true")
+        # Arch's example krb5.conf names MIT's realm: NLA waits for its KDCs
+        # until the server gives up (see run.md).
+        vm.run("sudo sed -i '/^[[:space:]]*default_realm/d' /etc/krb5.conf")
 
     def install_files(self, vm: distro_vm.VM, packages: list[str]) -> None:
         vm.run(

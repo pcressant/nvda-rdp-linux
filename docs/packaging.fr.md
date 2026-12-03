@@ -20,7 +20,8 @@ distributions (ceux d'Arch finissent par `-git`) :
 Le client dépend du paquet commun et du greffon ; le serveur dépend
 seulement du paquet commun. Le greffon est lié à la version de FreeRDP 3 avec
 laquelle il a été construit, et doit être reconstruit quand la distribution
-met FreeRDP à jour.
+met FreeRDP à jour. Il devient inutile quand le FreeRDP de la distribution (3.35
+ou plus) est compilé avec `-DCHANNEL_RDACCESS=ON`.
 
 Les pages de manuel sont sous `man/`, leurs traductions françaises sous
 `man/fr/`. Les fichiers communs aux paquets serveur de toutes les
@@ -32,11 +33,10 @@ distributions sont sous `packaging/server/` (voir son `README.md`) :
 | Sortie | Contenu |
 | --- | --- |
 | `packages.<system>.client` | `nvda-rdp-client` avec ses dépendances d'exécution, son unité utilisateur et sa page de manuel |
-| `packages.<system>.freerdp-with-nvda-rdp` | FreeRDP contenant le greffon |
+| `packages.<system>.freerdp-with-nvda-rdp` | FreeRDP avec son canal `rdaccess` activé, rétroporté avant la 3.35 |
 | `packages.<system>.remmina-with-nvda-rdp` | un Remmina non modifié construit avec ce FreeRDP |
 | `packages.<system>.server`, `grd-preload` | le serveur et sa bibliothèque des canaux |
 | `overlays.default` | les mêmes paquets, construits avec le nixpkgs de l'utilisateur |
-| `overlays.brltty` | surcharge facultative de BRLTTY avec Polkit |
 | `nixosModules.server` | `services.nvda-rdp-server` |
 | `checks.<system>.server` | test système dans des VM NixOS |
 | `apps.x86_64-linux.{build,test}-{arch,debian}` | constructions et tests dans des VM des distributions |

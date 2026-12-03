@@ -1,6 +1,6 @@
 """Run the RDAccess client: speech and braille channels in one process.
 
-The FreeRDP plugin connects to one Unix socket per DVC (``speech.sock`` and
+The FreeRDP channel connects to one Unix socket per DVC (``speech.sock`` and
 ``braille.sock``).  This process listens on both, each in its own thread, and
 shares one Speech Dispatcher connection, one audio player and one
 configuration between them.  A failure on one channel is logged and contained:
@@ -28,7 +28,7 @@ from .client.brltty import (
     ReconnectingBrailleDisplay,
 )
 from .client.capslock import CapsLockSync, default_backend
-from .client.ipc import UnixFrameServer, default_socket_path, receive_frames, send_frame
+from .client.ipc import UnixFrameServer, default_socket_paths, receive_frames, send_frame
 from .client.language import system_language
 from .client.notify import MODES, ConnectionNotifier
 from .client.protocol import ProtocolSession
@@ -189,7 +189,7 @@ def main(argv: list[str] | None = None) -> None:
         speech_holder: list[ProtocolSession | None] = [None]
         if speech_output is not None:
             stack.callback(speech_output.close)
-            speech_server = stack.enter_context(UnixFrameServer(default_socket_path()))
+            speech_server = stack.enter_context(UnixFrameServer(*default_socket_paths()))
             threads.append(
                 threading.Thread(
                     target=serve,
@@ -288,8 +288,8 @@ def _braille_channel(
     audio: AudioOutput,
     on_caps_lock: Callable[[bool], None] | None,
 ) -> tuple[threading.Thread, Callable[[], BrailleProtocolSession | None]]:
-    socket_path = default_socket_path(environment="NVDA_RDP_BRAILLE_SOCKET", name="braille.sock")
-    server = stack.enter_context(UnixFrameServer(Path(socket_path)))
+    socket_paths = default_socket_paths(environment="NVDA_RDP_BRAILLE_SOCKET", name="braille.sock")
+    server = stack.enter_context(UnixFrameServer(*socket_paths))
     braille_input = display is not None and not args.no_braille_input
     holder: list[BrailleProtocolSession | None] = [None]
 

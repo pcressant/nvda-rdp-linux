@@ -19,7 +19,9 @@ Un client RDP fondé sur FreeRDP 3, comme
 .BR xfreerdp3 (1)
 ou
 .BR remmina (1),
-charge le greffon
+charge un canal,
+.B rdaccess
+(présent dans FreeRDP à partir de la 3.35, s'il est activé) ou le greffon
 .BR nvda-rdp-dvc ,
 qui transmet les deux canaux à
 .B nvda-rdp-client
@@ -156,26 +158,40 @@ Valeur par défaut de
 .BR \-\-nvda\-waves\-dir .
 .TP
 .B XDG_RUNTIME_DIR
-Répertoire des sockets partagées avec le greffon ; le client RDP doit tourner
+Répertoire des sockets partagées avec le canal FreeRDP ; le client RDP doit tourner
 avec la même valeur.
 .TP
 .BR NVDA_RDP_SOCKET ", " NVDA_RDP_BRAILLE_SOCKET
 Chemins des sockets de parole et de braille, à la place de ceux par défaut. Le
-greffon lit les mêmes variables.
+greffon
+.B nvda-rdp-dvc
+lit les mêmes variables ;
+.B rdaccess
+reçoit les chemins en options :
+.BR /dvc:rdaccess,speech:\fICHEMIN\fB,braille:\fICHEMIN\fR .
 .TP
 .BR LC_ALL ", " LC_MESSAGES ", " LANG
 Langue par défaut.
 .TP
 .B NVDA_RDP_DVC_DEBUG
-Lue par le greffon, dans l'environnement du client RDP : si elle est définie,
+Lue par le greffon
+.BR nvda-rdp-dvc ,
+dans l'environnement du client RDP : si elle est définie,
 chaque bloc des deux canaux est journalisé avec un vidage hexadécimal.
 .SH FICHIERS
+.TP
+.I $XDG_RUNTIME_DIR/rdaccess/speech.sock
+.TQ
+.I $XDG_RUNTIME_DIR/rdaccess/braille.sock
+Sockets auxquelles le canal
+.B rdaccess
+se connecte ; leur répertoire est en mode 0700 et les sockets en 0600.
 .TP
 .I $XDG_RUNTIME_DIR/nvda-rdp-linux/speech.sock
 .TQ
 .I $XDG_RUNTIME_DIR/nvda-rdp-linux/braille.sock
-Sockets auxquelles le greffon se connecte ; leur répertoire est en mode 0700
-et les sockets en 0600.
+De même pour le greffon
+.BR nvda-rdp-dvc .
 .TP
 .I /usr/lib/systemd/user/nvda-rdp-client.service
 Le service utilisateur.
@@ -204,14 +220,20 @@ passe :
 .PP
 .RS
 .nf
-xfreerdp3 /v:HÔTE /u:UTILISATEUR /dvc:nvda\-rdp\-dvc /sound:sys:pulse +f
+xfreerdp3 /v:HÔTE /u:UTILISATEUR /dvc:rdaccess /sound:sys:pulse +f
 .fi
 .RE
 .PP
 Dans Remmina, mettre
-.B nvda-rdp-dvc
+.B rdaccess
 dans le champ du canal virtuel dynamique (« Dynamic virtual channel » en
 anglais), dans les réglages avancés de la connexion RDP.
+.PP
+Avec le greffon des paquets Arch Linux et Debian, utiliser
+.B nvda-rdp-dvc
+à la place de
+.B rdaccess
+dans les deux cas.
 .PP
 Laisser le NVDA distant modifier la voix locale, et jouer les sons de NVDA,
 avec le fichier

@@ -27,7 +27,7 @@ Windows NVDA/RDAccess
         |
         | NVDA-SPEECH and NVDA-BRAILLE DVCs
         v
-FreeRDP + C plugin
+FreeRDP channel (rdaccess, or the nvda-rdp-dvc plugin)
         |
         | framed Unix socket
         v
@@ -40,14 +40,16 @@ Python client (one process, one thread per channel)
         +--> BrlAPI --> BRLTTY (cells out, display keys back to NVDA)
 ```
 
-The C plugin handles FreeRDP, the DVCs, and IPC transport. The Python client process listens on one socket per DVC, reconstructs JSON Lines messages, implements the client side of RDAccess, and communicates with Speech Dispatcher, PipeWire and BRLTTY.
+The FreeRDP channel handles the DVCs and IPC transport. The Python client process listens on one socket per DVC, reconstructs JSON Lines messages, implements the client side of RDAccess, and communicates with Speech Dispatcher, PipeWire and BRLTTY.
 
-The plugin contains no RDAccess logic and generates no application-level bytes. It transports payloads in both directions; with `NVDA_RDP_DVC_DEBUG` set in the RDP client's environment, it also logs every block with a hex dump. It reconnects to the client socket when the client restarts during a session. The Python client sends XON on each connection, then handles the `protocolVersion=2` handshake and channel-specific responses.
+There are two implementations, with the same frames: FreeRDP's own `rdaccess` channel (`channels/rdaccess` in FreeRDP), used by the Nix packages, and this project's `nvda-rdp-dvc` plugin, used by the Arch Linux and Debian packages. The client listens for both, in `$XDG_RUNTIME_DIR/rdaccess/` and `$XDG_RUNTIME_DIR/nvda-rdp-linux/`, and serves one connection at a time per DVC.
+
+The channel contains no RDAccess logic and generates no application-level bytes. It transports payloads in both directions. It reconnects to the client socket when the client restarts during a session. The Python client sends XON on each connection, then handles the `protocolVersion=2` handshake and channel-specific responses.
 
 Main files:
 
-* `flake.nix`: Nix environment and FreeRDP variant containing the plugin;
-* `freerdp-plugin/nvda_rdp_dvc.c`: DVC callbacks and Unix socket bridge;
+* `flake.nix`: Nix environment and FreeRDP variant with the `rdaccess` channel;
+* `freerdp-plugin/nvda_rdp_dvc.c`: the `nvda-rdp-dvc` plugin, for a FreeRDP without `rdaccess`;
 * `freerdp-plugin/CMakeLists.txt`: FreeRDP module build configuration;
 * `nvda_rdp_linux/app.py`: client entry point (`python -m nvda_rdp_linux`), running both
   channels in one process and containing channel failures;
@@ -58,7 +60,7 @@ Main files:
   * `speech.py`: `NVDA-SPEECH` vocabulary and prosody commands;
   * `braille.py`: `NVDA-BRAILLE` vocabulary, cells and gestures;
   * `settings.py`: JSON encoding of NVDA driver settings;
-* `nvda_rdp_linux/client/ipc.py`: Unix socket of the FreeRDP plugin;
+* `nvda_rdp_linux/client/ipc.py`: Unix sockets of the FreeRDP channel;
 * `nvda_rdp_linux/client/session.py`: client handshake and generic attributes
   (`supportedSettings`, versions, `capsLockToggle`);
 * `nvda_rdp_linux/client/protocol.py`: `NVDA-SPEECH` messages and speech sequence
@@ -89,9 +91,9 @@ From the repository root:
 nix develop
 ```
 
-The shell includes FreeRDP 3.30.0 with the plugin installed, GCC, CMake, Ninja, pkg-config, Python, pytest, Ruff, clang-format, clangd, Speech Dispatcher 0.12.1, BRLTTY, PipeWire's `pw-play`, `xdotool` and `xset`.
+The shell includes FreeRDP with the `rdaccess` channel, GCC, CMake, Ninja, pkg-config, Python, pytest, Ruff, clang-format, clangd, Speech Dispatcher 0.12.1, BRLTTY, PipeWire's `pw-play`, `xdotool` and `xset`.
 
-After modifying the plugin, running `nix develop` again may rebuild the local FreeRDP variant. The first invocation can therefore take longer.
+The first invocation builds the local FreeRDP variant and can therefore take longer.
 
 The `build/` and `build-*` directories are local and ignored by Git. They can be recreated at any time without being included in a commit.
 
@@ -118,7 +120,7 @@ ldd -r build/dev/libnvda-rdp-dvc-client.so
 
 The output should contain neither `not found` nor `undefined symbol`.
 
-Note: FreeRDP 3.30 from the flake uses absolute paths for its add-ins. The file built under `build/dev` is useful for development checks, but the `xfreerdp` provided by the shell loads the copy installed in the Nix `freerdp-with-nvda-rdp` variant. Exit and re-enter `nix develop` to rebuild that variant after modifying the C code.
+Note: FreeRDP only loads add-ins from its own install directory. The file built under `build/dev` is useful for development checks, but the `xfreerdp` provided by the shell does not load it: it has the `rdaccess` channel instead. The Arch Linux and Debian VM tests (`docs/packaging.md`) run the plugin.
 
 ## Running Tests Without RDP
 
@@ -191,7 +193,7 @@ Important FreeRDP settings used by the script:
 /v:windows-remote
 /u:username
 /d:workgroup
-/dvc:nvda-rdp-dvc
+/dvc:rdaccess,speech:<socket>,braille:<socket>
 /sound:sys:pulse
 /kbd:layout:0x0000040C
 +f
@@ -215,9 +217,9 @@ systemctl --user enable --now nvda-rdp-client.service
 
 On NixOS, the flake's `overlays.default` adds `nvda-rdp-client`,
 `freerdp-with-nvda-rdp` and `remmina-with-nvda-rdp` to the configuration's own
-`pkgs` (its nixpkgs and overlays). `overlays.brltty` is the optional BRLTTY
-override with Polkit. NixOS ignores the unit's `[Install]` section, so the
-target is set in the configuration:
+`pkgs` (its nixpkgs and overlays). BrlAPI access needs a BRLTTY built with
+Polkit, as nixpkgs does since NixOS 26.11. NixOS ignores the unit's `[Install]`
+section, so the target is set in the configuration:
 
 ```nix
 nixpkgs.overlays = [ inputs.nvda-rdp-linux.overlays.default ];
@@ -306,9 +308,8 @@ log is in the user journal). This does not depend on this project. Either:
 
 ## Using Remmina
 
-Remmina is used unmodified. FreeRDP only loads channel plugins from its own
-install directory, so Remmina must be built against the FreeRDP variant that
-contains the plugin; the flake provides it:
+Remmina is used unmodified, but must be built against a FreeRDP that contains
+the channel; the flake provides it:
 
 ```bash
 nix run .#remmina-with-nvda-rdp
@@ -321,14 +322,16 @@ plugin directory of the system FreeRDP (`/usr/lib/freerdp3/`,
 as well. The VM tests check this with `xfreerdp3`; Arch Linux's Remmina was
 also used in a real session.
 
-In the RDP connection profile, Advanced tab, set "Dynamic virtual channel" to:
+In the RDP connection profile, Advanced tab, set "Dynamic virtual channel" to
+`rdaccess` with the Nix packages:
 
 ```text
-nvda-rdp-dvc
+rdaccess
 ```
 
-This is the same as `/dvc:nvda-rdp-dvc` for `xfreerdp` (key `dvc` in the
-`.remmina` file). Audio, keyboard layout and fullscreen are configured in the
+or to `nvda-rdp-dvc` with the Arch Linux and Debian packages. This is the same
+as `/dvc:` for `xfreerdp` (key `dvc` in the `.remmina` file). Profiles made for
+the Nix packages up to 0.5.0 have `nvda-rdp-dvc` and must be changed. Audio, keyboard layout and fullscreen are configured in the
 Remmina profile. The client must be running before connecting, preferably as
 the user service above.
 
@@ -351,7 +354,9 @@ python -m nvda_rdp_linux --log-level DEBUG
 The client should report that it is listening on:
 
 ```text
+$XDG_RUNTIME_DIR/rdaccess/speech.sock
 $XDG_RUNTIME_DIR/nvda-rdp-linux/speech.sock
+$XDG_RUNTIME_DIR/rdaccess/braille.sock
 $XDG_RUNTIME_DIR/nvda-rdp-linux/braille.sock
 ```
 
@@ -371,7 +376,7 @@ xfreerdp \
   /v:windows-remote \
   /u:username \
   /d:workgroup \
-  /dvc:nvda-rdp-dvc \
+  /dvc:rdaccess \
   /from-stdin:force \
   /cert:tofu \
   /sound:sys:pulse \
@@ -383,8 +388,8 @@ xfreerdp \
 ```
 
 The Python client must be started before FreeRDP. If a socket is unavailable,
-the plugin continues to display the corresponding DVC blocks for diagnostic
-purposes, but no client-side handshake will be sent back on that channel.
+the channel drops the corresponding DVC blocks and retries every second; the
+handshake starts when the client is reached.
 
 ## Configuring the Voice
 
@@ -482,17 +487,19 @@ logs/rdaccess-speech-session.log
 logs/nvda-rdp-client.log
 ```
 
-The first contains FreeRDP, drdynvc, and C plugin messages. The second contains
+The first contains FreeRDP, drdynvc, and `rdaccess` channel messages. The second contains
 the client: speech protocol, Speech Dispatcher, braille negotiation, cells and
 gestures. With the user service, the client log is in the journal instead
 (`journalctl --user -u nvda-rdp-client`).
 
-At the default levels the logs stay short and hold no content. The plugin's
-per-block lines (`received`, `forwarded`) only appear with
-`NVDA_RDP_DVC_DEBUG=1` in the RDP client's environment, and the client's
-spoken text, braille cells and gestures only with `--log-level DEBUG` (for
-the launcher: `RDACCESS_CLIENT_OPTIONS="--log-level DEBUG"`). The checks
-below need both; keep such logs private.
+At the default levels the logs stay short and hold no content. The blocks
+received by the channel are only dumped with
+`/log-filters:com.freerdp.channels.rdaccess.client:TRACE` (for the
+`nvda-rdp-dvc` plugin: `NVDA_RDP_DVC_DEBUG=1` in the RDP client's
+environment), and the client's spoken text, braille cells and gestures only
+with `--log-level DEBUG` (for the launcher:
+`RDACCESS_CLIENT_OPTIONS="--log-level DEBUG"`). The protocol checks below need
+the latter; keep such logs private.
 
 Follow both logs during a session:
 
@@ -500,22 +507,18 @@ Follow both logs during a session:
 tail -F logs/rdaccess-speech-session.log logs/nvda-rdp-client.log
 ```
 
-Quickly check the handshake and IPC:
+Quickly check the connection to the client:
 
 ```bash
-rg -n 'NVDA-SPEECH|connected IPC|delegated client|forwarded .* IPC|failed' \
+rg -n 'NVDA-(SPEECH|BRAILLE)|rdaccess|failed' \
   logs/rdaccess-speech-session.log
 ```
 
 Expected healthy output:
 
 ```text
-connected IPC socket .../nvda-rdp-linux/speech.sock
-received 22 bytes
-forwarded 22 IPC bytes to DVC
-received 69 bytes
-received 55 bytes
-forwarded 68 IPC bytes to DVC
+[NVDA-SPEECH] connected to .../rdaccess/speech.sock
+[NVDA-BRAILLE] connected to .../rdaccess/braille.sock
 ```
 
 Check the protocol and speech path:
@@ -603,7 +606,8 @@ nix develop --command xfreerdp /list:kbd
 
 To experiment without mixing responsibilities:
 
-* DVC transport or socket connection: `freerdp-plugin/nvda_rdp_dvc.c`;
+* DVC transport or socket connection: `channels/rdaccess` in FreeRDP, and
+  `freerdp-plugin/nvda_rdp_dvc.c`;
 * IPC framing: `nvda_rdp_linux/common/framing.py` and `nvda_rdp_linux/client/ipc.py`;
 * wire format shared with the server: `nvda_rdp_linux/common/`;
 * handshake and generic attributes: `nvda_rdp_linux/client/session.py`;

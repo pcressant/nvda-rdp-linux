@@ -441,6 +441,10 @@ Other options:
 --keep-speech-on-blur   keep remote speech going when the RDP client loses
                         focus (default: stop it, as NVDA's cancel would, and
                         mute it until it is back)
+--keep-local-speech-on-focus
+                        let local speech (Orca) go on when the RDP client gets
+                        the focus (default: cancel it, for every Speech
+                        Dispatcher client)
 ```
 
 ## NVDA Sounds

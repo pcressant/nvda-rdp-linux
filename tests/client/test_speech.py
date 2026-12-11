@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import pytest
 
-from nvda_rdp_linux.client.speech import SpeechDispatcherOutput, orca_rate_to_ssip
+from nvda_rdp_linux.client.speech import (
+    LocalSpeechSilencer,
+    SpeechDispatcherOutput,
+    orca_rate_to_ssip,
+)
 
 
 @pytest.mark.parametrize(
@@ -46,8 +50,8 @@ class FakeSSIPClient:
     ) -> None:
         self.calls.append(("speak", text, callback, event_types))
 
-    def cancel(self) -> None:
-        self.calls.append(("cancel",))
+    def cancel(self, scope: object = "self") -> None:
+        self.calls.append(("cancel",) if scope == "self" else ("cancel", scope))
 
     def close(self) -> None:
         self.calls.append(("close",))
@@ -292,3 +296,104 @@ def test_text_without_marks_stays_plain_text(rich_output) -> None:
     output.speak("a < b", on_begin=lambda: None)
     assert [call[0] for call in client.calls] == ["spelling", "speak"]
     assert client.calls[1][1] == "a < b"
+
+
+def test_cancel_all_spares_speech_submitted_since(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("speechd.client.SSIPClient", FakeSSIPClient)
+    output = SpeechDispatcherOutput()
+    client = FakeSSIPClient.instance
+    mark = output.submitted
+    assert output.cancel_all(unless_submitted_after=mark)
+    output.speak("bonjour")
+    assert not output.cancel_all(unless_submitted_after=mark)
+    assert [call for call in client.calls if call[0] == "cancel"] == [("cancel", "all")]
+
+
+class FakeOutput:
+    def __init__(self) -> None:
+        self.submitted = 0
+        self.cancels: list[int | None] = []
+        self.fail = False
+
+    def cancel_all(self, *, unless_submitted_after: int | None = None) -> bool:
+        if self.fail:
+            raise OSError("no Speech Dispatcher")
+        if unless_submitted_after is not None and unless_submitted_after != self.submitted:
+            return False
+        self.cancels.append(unless_submitted_after)
+        return True
+
+
+class FakeTimer:
+    def __init__(self, delay: float, function: object) -> None:
+        self.delay = delay
+        self.function = function
+        self.started = False
+        self.cancelled = False
+
+    def start(self) -> None:
+        self.started = True
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+
+def make_silencer() -> tuple[LocalSpeechSilencer, FakeOutput, list[FakeTimer]]:
+    output = FakeOutput()
+    timers: list[FakeTimer] = []
+
+    def factory(delay: float, function: object) -> FakeTimer:
+        timers.append(FakeTimer(delay, function))
+        return timers[-1]
+
+    return LocalSpeechSilencer(output, timer_factory=factory), output, timers  # type: ignore[arg-type]
+
+
+def test_silencer_cancels_local_speech_on_focus_and_once_more() -> None:
+    silencer, output, timers = make_silencer()
+    silencer.focus_changed(True)
+    assert output.cancels == [None]
+    assert len(timers) == 1 and timers[0].started and timers[0].delay == 0.3
+    # Orca's announcement of the RDP window arrives after the first cancel.
+    timers[0].function()  # type: ignore[operator]
+    assert output.cancels == [None, 0]
+
+
+def test_silencer_does_nothing_on_blur() -> None:
+    silencer, output, timers = make_silencer()
+    silencer.focus_changed(False)
+    assert output.cancels == [] and timers == []
+
+
+def test_silencer_spares_remote_speech_started_meanwhile() -> None:
+    silencer, output, timers = make_silencer()
+    silencer.focus_changed(True)
+    output.submitted += 1
+    timers[0].function()  # type: ignore[operator]
+    assert output.cancels == [None]
+
+
+def test_silencer_drops_the_second_cancel_when_focus_moves_again() -> None:
+    silencer, output, timers = make_silencer()
+    silencer.focus_changed(True)
+    silencer.focus_changed(False)
+    assert timers[0].cancelled
+    # A timer already firing must not cut what Orca says about the new window.
+    timers[0].function()  # type: ignore[operator]
+    assert output.cancels == [None]
+
+
+def test_silencer_close_drops_the_second_cancel() -> None:
+    silencer, output, timers = make_silencer()
+    silencer.focus_changed(True)
+    silencer.close()
+    timers[0].function()  # type: ignore[operator]
+    assert timers[0].cancelled and output.cancels == [None]
+
+
+def test_silencer_survives_speech_dispatcher_failure(caplog: pytest.LogCaptureFixture) -> None:
+    silencer, output, timers = make_silencer()
+    output.fail = True
+    silencer.focus_changed(True)
+    assert timers == []
+    assert "cannot silence local speech" in caplog.text

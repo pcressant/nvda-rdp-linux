@@ -45,6 +45,9 @@ ceux d'Arch Linux et de Debian. Le client sert les deux.
 * parole distante arrêtée quand la fenêtre RDP perd le focus, et coupée
   jusqu'à ce qu'elle le retrouve, pour ne pas parler par-dessus Orca
   (`--keep-speech-on-blur` la laisse continuer) ;
+* parole locale (Orca) annulée quand la fenêtre RDP prend le focus, pour ne
+  pas parler par-dessus NVDA (`--keep-local-speech-on-focus` la laisse
+  continuer) ;
 * touches de la plage et touches de routage renvoyées au NVDA distant, avec
   la table de gestes BRLTTY standard de NVDA ; saisie au clavier braille ;
 * en option : réglage à distance de la voix locale depuis NVDA,

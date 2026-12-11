@@ -126,6 +126,15 @@ est terminée. Jusqu'à ce que la fenêtre retrouve le focus, la parole, les bip
 et les sons distants sont ensuite coupés, comme ce que NVDA dit des touches
 que le client RDP relâche en perdant le focus ; NVDA est aussitôt informé que
 cette parole est terminée.
+.TP
+.B \-\-keep\-local\-speech\-on\-focus
+Laisser continuer la parole locale quand la fenêtre RDP prend le focus. Par
+défaut, elle est annulée, pour que le lecteur d'écran local ne parle pas
+par-dessus le NVDA distant, puis une seconde fois peu après pour ce qu'il dit
+de la fenêtre qu'il vient de rejoindre, sauf si le NVDA distant a commencé à
+parler entre-temps. Speech Dispatcher ne permet pas de distinguer ses clients
+pour cela : la parole de tous les clients est annulée, pas seulement celle
+d'Orca.
 .SS Braille
 .TP
 .B \-\-no\-braille

@@ -498,6 +498,10 @@ Autres options :
 --keep-speech-on-blur   keep remote speech going when the RDP client loses
                         focus (default: stop it, as NVDA's cancel would, and
                         mute it until it is back)
+--keep-local-speech-on-focus
+                        let local speech (Orca) go on when the RDP client gets
+                        the focus (default: cancel it, for every Speech
+                        Dispatcher client)
 ```
 
 * `--pitch-change N` : décalage de hauteur ajouté à la parole distante, comme
@@ -517,6 +521,10 @@ Autres options :
 * `--keep-speech-on-blur` : laisser continuer la parole distante quand le
   client RDP perd le focus (par défaut, elle est arrêtée, comme le ferait une
   annulation de NVDA, puis coupée jusqu'au retour du focus).
+* `--keep-local-speech-on-focus` : laisser continuer la parole locale quand
+  le client RDP prend le focus (par défaut, celle de tous les clients de
+  Speech Dispatcher, Orca compris, est annulée, puis une seconde fois peu
+  après, sauf si le NVDA distant a commencé à parler).
 
 ## Sons de NVDA
 

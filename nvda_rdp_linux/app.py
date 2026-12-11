@@ -33,7 +33,7 @@ from .client.language import system_language
 from .client.notify import MODES, ConnectionNotifier
 from .client.protocol import ProtocolSession
 from .client.session import RdAccessSession
-from .client.speech import SpeechDispatcherOutput
+from .client.speech import LocalSpeechSilencer, SpeechDispatcherOutput
 from .common.braille import BrailleGesture
 
 LOG = logging.getLogger(__name__)
@@ -85,6 +85,12 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="keep remote speech going when the RDP client loses focus "
         "(default: stop it, as NVDA's cancel would, and mute it until it is back)",
+    )
+    speech.add_argument(
+        "--keep-local-speech-on-focus",
+        action="store_true",
+        help="let local speech (Orca) go on when the RDP client gets the focus "
+        "(default: cancel it, for every Speech Dispatcher client)",
     )
 
     braille = parser.add_argument_group("braille")
@@ -262,13 +268,27 @@ def main(argv: list[str] | None = None) -> None:
                 display.on_dimensions_changed = push_dimensions
                 display.start()
 
-        if display is not None or caps_lock is not None or stop_speech_on_blur:
+        silencer = None
+        if speech_output is not None and not args.keep_local_speech_on_focus:
+            silencer = LocalSpeechSilencer(speech_output)
+            stack.callback(silencer.close)
+
+        if (
+            display is not None
+            or caps_lock is not None
+            or stop_speech_on_blur
+            or silencer is not None
+        ):
 
             def on_focus_changed(active: bool) -> None:
                 if display is not None:
                     display.set_active(active)
                 if caps_lock is not None:
                     caps_lock.set_remote_focused(active)
+                # Silenced before the remote speech is unmuted: the remote
+                # NVDA has nothing queued yet and is not cut.
+                if silencer is not None:
+                    silencer.focus_changed(active)
                 if stop_speech_on_blur:
                     speech_muted[0] = not active
                     speech_session = speech_holder[0]

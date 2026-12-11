@@ -124,6 +124,14 @@ local screen reader, and NVDA is told that speech is done. Until the window
 gets the focus back, the remote speech, beeps and sounds are then muted, such
 as what NVDA says about the keys the RDP client releases when it loses the
 focus; NVDA is told at once that this speech is done.
+.TP
+.B \-\-keep\-local\-speech\-on\-focus
+Let the local speech go on when the RDP window gets the focus. By default it
+is cancelled, so that the local screen reader does not talk over the remote
+NVDA, and once more shortly afterwards for what it says about the window it
+has just been switched to, unless the remote NVDA has started speaking
+meanwhile. Speech Dispatcher cannot tell its clients apart for this: the
+speech of every client is cancelled, not only Orca's.
 .SS Braille
 .TP
 .B \-\-no\-braille

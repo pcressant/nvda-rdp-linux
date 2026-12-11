@@ -89,6 +89,9 @@ class SpeechDispatcherOutput:
         from speechd.client import SSIPClient
 
         self._lock = threading.RLock()
+        # Messages this client has submitted, so that a delayed cancel of all
+        # clients can tell whether it would also cut this client's speech.
+        self._submitted = 0
         self._client = SSIPClient(
             "nvda-rdp-linux",
             component="rdaccess",
@@ -164,6 +167,7 @@ class SpeechDispatcherOutput:
         ssml = bool(marks) and not character_mode
         if ssml:
             self._client.set_data_mode(DataMode.SSML)
+        self._submitted += 1
         try:
             self._client.speak(
                 ssml_with_marks(text, marks) if ssml else text,
@@ -187,6 +191,7 @@ class SpeechDispatcherOutput:
         from speechd.client import DataMode
 
         self._client.set_data_mode(DataMode.SSML)
+        self._submitted += 1
         try:
             self._client.speak(f'<speak><break time="{int(milliseconds)}ms"/></speak>')
         finally:
@@ -197,6 +202,30 @@ class SpeechDispatcherOutput:
     def cancel(self) -> None:
         self._client.cancel()
         LOG.debug("Speech Dispatcher accepted cancel")
+
+    @property
+    def submitted(self) -> int:
+        """Number of messages this client has submitted so far."""
+        return self._submitted
+
+    @_locked
+    def cancel_all(self, *, unless_submitted_after: int | None = None) -> bool:
+        """Stop the speech of every Speech Dispatcher client, Orca included.
+
+        Speech Dispatcher cannot list its clients, so the local screen reader
+        cannot be cancelled alone.  With ``unless_submitted_after``, nothing is
+        cancelled once this client has submitted a message since that count
+        (see ``submitted``): its own speech must not be cut.  Returns whether
+        the cancel was sent.
+        """
+        from speechd.client import Scope
+
+        if unless_submitted_after is not None and self._submitted != unless_submitted_after:
+            LOG.debug("not cancelling all clients: remote speech started meanwhile")
+            return False
+        self._client.cancel(Scope.ALL)
+        LOG.debug("Speech Dispatcher accepted cancel of all clients")
+        return True
 
     @_locked
     def pause(self, switch: bool) -> None:
@@ -307,3 +336,72 @@ class SpeechDispatcherOutput:
             else:
                 self._voice = voices[0][0] if voices else None
         return self._voice
+
+
+class LocalSpeechSilencer:
+    """Silence the local screen reader when the RDP client gets the focus.
+
+    The mirror of muting the remote speech on blur: what Orca was saying, and
+    what it says about the RDP window it has just been switched to, must not
+    talk over the remote NVDA.  Orca reacts to the same AT-SPI activation as
+    the focus tracker, so its announcement can reach Speech Dispatcher just
+    after the first cancel; a second cancel follows ``repeat_after`` seconds
+    later, unless the focus has moved again or the remote NVDA has started
+    speaking meanwhile.
+    """
+
+    def __init__(
+        self,
+        output: SpeechDispatcherOutput,
+        *,
+        repeat_after: float = 0.3,
+        timer_factory: Callable[[float, Callable[[], None]], Any] = threading.Timer,
+    ) -> None:
+        self._output = output
+        self._repeat_after = repeat_after
+        self._timer_factory = timer_factory
+        self._lock = threading.Lock()
+        self._generation = 0
+        self._timer: Any = None
+
+    def focus_changed(self, active: bool) -> None:
+        with self._lock:
+            self._generation += 1
+            generation = self._generation
+            self._cancel_timer()
+            if not active:
+                return
+            LOG.info("silencing local speech: RDP client has the focus")
+            if not self._cancel_all():
+                return
+            mark = self._output.submitted
+            self._timer = self._timer_factory(
+                self._repeat_after, lambda: self._repeat(generation, mark)
+            )
+            self._timer.daemon = True
+            self._timer.start()
+
+    def close(self) -> None:
+        with self._lock:
+            self._generation += 1
+            self._cancel_timer()
+
+    def _repeat(self, generation: int, mark: int) -> None:
+        with self._lock:
+            if generation != self._generation:
+                return
+            self._timer = None
+            self._cancel_all(unless_submitted_after=mark)
+
+    def _cancel_timer(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+    def _cancel_all(self, **kwargs: Any) -> bool:
+        try:
+            self._output.cancel_all(**kwargs)
+        except Exception as error:  # noqa: BLE001 - SSIP failure from the AT-SPI thread.
+            LOG.warning("cannot silence local speech: %s", error)
+            return False
+        return True

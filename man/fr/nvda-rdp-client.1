@@ -122,7 +122,10 @@ Désactivé par défaut.
 Laisser continuer la parole distante quand la fenêtre RDP perd le focus. Par
 défaut, elle est arrêtée, comme le ferait une annulation de NVDA, pour ne pas
 parler par-dessus le lecteur d'écran local, et NVDA est informé que la parole
-est terminée.
+est terminée. Jusqu'à ce que la fenêtre retrouve le focus, la parole, les bips
+et les sons distants sont ensuite coupés, comme ce que NVDA dit des touches
+que le client RDP relâche en perdant le focus ; NVDA est aussitôt informé que
+cette parole est terminée.
 .SS Braille
 .TP
 .B \-\-no\-braille

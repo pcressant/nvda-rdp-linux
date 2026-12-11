@@ -42,8 +42,9 @@ ceux d'Arch Linux et de Debian. Le client sert les deux.
   focus, rendu à Orca dès qu'elle le perd ; la priorité BrlAPI (80 par
   défaut, `--brlapi-priority`) reste au-dessus de celle d'Orca, revue à plat
   comprise ;
-* parole distante arrêtée quand la fenêtre RDP perd le focus, pour ne pas
-  parler par-dessus Orca (`--keep-speech-on-blur` la laisse continuer) ;
+* parole distante arrêtée quand la fenêtre RDP perd le focus, et coupée
+  jusqu'à ce qu'elle le retrouve, pour ne pas parler par-dessus Orca
+  (`--keep-speech-on-blur` la laisse continuer) ;
 * touches de la plage et touches de routage renvoyées au NVDA distant, avec
   la table de gestes BRLTTY standard de NVDA ; saisie au clavier braille ;
 * en option : réglage à distance de la voix locale depuis NVDA,

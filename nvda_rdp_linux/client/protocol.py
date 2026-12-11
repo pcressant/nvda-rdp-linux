@@ -10,6 +10,7 @@ synthesizer driver asks for.
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
@@ -355,8 +356,16 @@ class ProtocolSession(RdAccessSession):
         self._pitch_change = pitch_change
         self._enable_pause = enable_pause
         self._settings_management = settings_management
+        # Held while a message is rendered and while the mute state changes, so
+        # that speech checked before a blur is never submitted after its cancel.
+        self._mute_lock = threading.Lock()
+        self._muted = False
 
     def _handle_channel_message(self, message_type: object, message: dict[str, Any]) -> bool:
+        with self._mute_lock:
+            return self._handle_speech_message(message_type, message)
+
+    def _handle_speech_message(self, message_type: object, message: dict[str, Any]) -> bool:
         if message_type == MESSAGE_SPEAK:
             self._speak(message.get("sequence"))
         elif message_type == MESSAGE_CANCEL:
@@ -378,6 +387,8 @@ class ProtocolSession(RdAccessSession):
             file_name = message.get("fileName")
             if not isinstance(file_name, str):
                 LOG.error("invalid wave message: %r", message)
+            elif self._muted:
+                LOG.debug("ignoring wave fileName=%r while muted", file_name)
             elif self._audio is None:
                 LOG.debug("ignoring wave fileName=%r without audio output", file_name)
             else:
@@ -386,20 +397,29 @@ class ProtocolSession(RdAccessSession):
             return False
         return True
 
-    def stop_speech(self) -> None:
-        """Stop remote speech locally, as if NVDA had sent ``cancel``.
+    def set_muted(self, muted: bool) -> None:
+        """Mute or unmute the remote speech, beeps and sounds.
 
-        Called when the RDP client loses focus, so that the remote voice does
-        not talk over the local screen reader.  Only this client's Speech
-        Dispatcher messages are cancelled; the "done" index tells NVDA that
-        nothing is being spoken any more.
+        The RDP client mutes the session while it does not have the focus, so
+        that the remote voice does not talk over the local screen reader.
+        Muting cancels this client's Speech Dispatcher messages, as NVDA's own
+        cancel would; while muted, speech that still arrives (for instance
+        what NVDA says about the keys the RDP client releases on blur) is not
+        spoken but reported as done at once, so that NVDA never waits for it.
         """
-        LOG.info("stopping remote speech: RDP client lost focus")
-        try:
-            self._output.cancel()
-            self._send_reached_indexes((), done=True)
-        except Exception as error:  # noqa: BLE001 - SSIP or IPC failure from another thread.
-            LOG.warning("cannot stop remote speech: %s", error)
+        with self._mute_lock:
+            if muted == self._muted:
+                return
+            self._muted = muted
+            if not muted:
+                LOG.info("unmuting remote speech: RDP client has the focus")
+                return
+            LOG.info("muting remote speech: RDP client lost focus")
+            try:
+                self._output.cancel()
+                self._send_reached_indexes((), done=True)
+            except Exception as error:  # noqa: BLE001 - SSIP or IPC failure from another thread.
+                LOG.warning("cannot stop remote speech: %s", error)
 
     def _speak(self, sequence: object) -> None:
         if (
@@ -419,6 +439,11 @@ class ProtocolSession(RdAccessSession):
             return
         if not rendered.segments:
             self._send_reached_indexes(rendered.unattached_indexes, done=True)
+            return
+        if self._muted:
+            LOG.debug("not speaking while muted text=%r", rendered.text)
+            indexes = [index for segment in rendered.segments for index in segment.all_indexes]
+            self._send_reached_indexes((*indexes, *rendered.unattached_indexes), done=True)
             return
         LOG.debug("submitting speech text=%r", rendered.text)
         last = len(rendered.segments) - 1
@@ -473,6 +498,8 @@ class ProtocolSession(RdAccessSession):
         right = message.get("right", 50)
         if not all(is_number(value) for value in (hz, length, left, right)):
             LOG.error("invalid tone message: %r", message)
+        elif self._muted:
+            LOG.debug("ignoring tone hz=%r length=%r while muted", hz, length)
         elif self._audio is None:
             LOG.debug("ignoring tone hz=%r length=%r without audio output", hz, length)
         else:

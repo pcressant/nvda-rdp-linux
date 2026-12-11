@@ -84,7 +84,7 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         "--keep-speech-on-blur",
         action="store_true",
         help="keep remote speech going when the RDP client loses focus "
-        "(default: stop it, as NVDA's cancel would)",
+        "(default: stop it, as NVDA's cancel would, and mute it until it is back)",
     )
 
     braille = parser.add_argument_group("braille")
@@ -187,6 +187,20 @@ def main(argv: list[str] | None = None) -> None:
 
         threads: list[threading.Thread] = []
         speech_holder: list[ProtocolSession | None] = [None]
+        stop_speech_on_blur = speech_output is not None and not args.keep_speech_on_blur
+        # Set once AT-SPI reports that the RDP client lost the focus, cleared
+        # when it gets it back.  Unknown focus (no event yet, or no AT-SPI)
+        # leaves the speech on.
+        speech_muted = [False]
+
+        def on_speech_session(session: RdAccessSession | None) -> None:
+            speech_session = session if isinstance(session, ProtocolSession) else None
+            speech_holder[0] = speech_session
+            # Called before the session connects: a session opened while the
+            # RDP client is in the background starts muted.
+            if speech_session is not None:
+                speech_session.set_muted(speech_muted[0])
+
         if speech_output is not None:
             stack.callback(speech_output.close)
             speech_server = stack.enter_context(UnixFrameServer(*default_socket_paths()))
@@ -213,7 +227,7 @@ def main(argv: list[str] | None = None) -> None:
                             speak=speak,
                             audio=audio,
                         ),
-                        lambda session: speech_holder.__setitem__(0, session),
+                        on_speech_session,
                     ),
                     name="speech",
                     daemon=True,
@@ -248,7 +262,6 @@ def main(argv: list[str] | None = None) -> None:
                 display.on_dimensions_changed = push_dimensions
                 display.start()
 
-        stop_speech_on_blur = speech_output is not None and not args.keep_speech_on_blur
         if display is not None or caps_lock is not None or stop_speech_on_blur:
 
             def on_focus_changed(active: bool) -> None:
@@ -256,9 +269,11 @@ def main(argv: list[str] | None = None) -> None:
                     display.set_active(active)
                 if caps_lock is not None:
                     caps_lock.set_remote_focused(active)
-                speech_session = speech_holder[0]
-                if not active and stop_speech_on_blur and speech_session is not None:
-                    speech_session.stop_speech()
+                if stop_speech_on_blur:
+                    speech_muted[0] = not active
+                    speech_session = speech_holder[0]
+                    if speech_session is not None:
+                        speech_session.set_muted(not active)
 
             focus_tracker = AtSpiFocusTracker(
                 on_focus_changed,

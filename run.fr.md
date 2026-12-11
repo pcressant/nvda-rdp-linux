@@ -496,7 +496,8 @@ Autres options :
 --audio-player CMD      player fed with a WAV file on stdin (default "pw-play -")
 --notify MODE           none, message, sound or both (default message)
 --keep-speech-on-blur   keep remote speech going when the RDP client loses
-                        focus (default: stop it, as NVDA's cancel would)
+                        focus (default: stop it, as NVDA's cancel would, and
+                        mute it until it is back)
 ```
 
 * `--pitch-change N` : décalage de hauteur ajouté à la parole distante, comme
@@ -515,7 +516,7 @@ Autres options :
   `message`) ;
 * `--keep-speech-on-blur` : laisser continuer la parole distante quand le
   client RDP perd le focus (par défaut, elle est arrêtée, comme le ferait une
-  annulation de NVDA).
+  annulation de NVDA, puis coupée jusqu'au retour du focus).
 
 ## Sons de NVDA
 

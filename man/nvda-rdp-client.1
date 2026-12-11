@@ -120,7 +120,10 @@ Let the remote NVDA read and change the local voice, rate, pitch and volume
 .B \-\-keep\-speech\-on\-blur
 Keep the remote speech going when the RDP window loses the focus. By default
 it is stopped, as NVDA's own cancel would, so that it does not talk over the
-local screen reader, and NVDA is told that speech is done.
+local screen reader, and NVDA is told that speech is done. Until the window
+gets the focus back, the remote speech, beeps and sounds are then muted, such
+as what NVDA says about the keys the RDP client releases when it loses the
+focus; NVDA is told at once that this speech is done.
 .SS Braille
 .TP
 .B \-\-no\-braille

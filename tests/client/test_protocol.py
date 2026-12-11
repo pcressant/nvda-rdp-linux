@@ -150,7 +150,7 @@ def test_indexes_are_sent_only_when_speech_finishes() -> None:
     ]
 
 
-def test_stop_speech_cancels_locally_and_reports_done() -> None:
+def test_muting_cancels_locally_and_reports_done() -> None:
     output = FakeOutput()
     sent: list[bytes] = []
     session = ProtocolSession(output, send=sent.append)
@@ -158,21 +158,62 @@ def test_stop_speech_cancels_locally_and_reports_done() -> None:
     session.feed(PROTOCOL_VERSION_2_LEGACY)
     session.feed(b'{"type":"speak","sequence":["long text",["IndexCommand",{"index":3}]]}\n')
 
-    session.stop_speech()
+    session.set_muted(True)
+    session.set_muted(True)
 
     assert output.cancel_count == 1
     assert sent[-1] == b'{"index": 0, "type": "index"}\n'
 
 
-def test_stop_speech_survives_a_broken_transport() -> None:
+def test_muting_survives_a_broken_transport() -> None:
     def broken(_payload: bytes) -> None:
         raise BrokenPipeError
 
     output = FakeOutput()
     session = ProtocolSession(output, send=broken)
     session._connected = True
-    session.stop_speech()
+    session.set_muted(True)
     assert output.cancel_count == 1
+
+
+def test_speech_received_while_muted_is_reported_done_without_speaking() -> None:
+    # What NVDA says after the blur, e.g. about the Alt key that the RDP
+    # client releases when it loses the focus, must not be heard.
+    output = FakeOutput()
+    sent: list[bytes] = []
+    session = ProtocolSession(output, send=sent.append)
+    session.connect()
+    session.feed(PROTOCOL_VERSION_2_LEGACY)
+    session.set_muted(True)
+    del sent[:]
+
+    session.feed(
+        b'{"type":"speak","sequence":[["IndexCommand",{"index":4}],"Barre de menus",'
+        b'["IndexCommand",{"index":5}],"Fichier",["IndexCommand",{"index":6}]]}\n'
+    )
+
+    assert output.spoken == []
+    assert output.cancel_count == 1
+    assert [json.loads(payload)["index"] for payload in sent] == [4, 5, 6, 0]
+
+
+def test_unmuting_speaks_again() -> None:
+    output = FakeOutput()
+    session = ProtocolSession(output)
+    session.feed(PROTOCOL_VERSION_2_LEGACY)
+    session.set_muted(True)
+    session.feed(b'{"type":"speak","sequence":["hidden"]}\n')
+    session.set_muted(False)
+    session.feed(b'{"type":"speak","sequence":["back"]}\n')
+    assert output.spoken == [("back", False)]
+    assert output.cancel_count == 1
+
+
+def test_unmuting_an_unmuted_session_does_nothing() -> None:
+    output = FakeOutput()
+    session = ProtocolSession(output)
+    session.set_muted(False)
+    assert output.cancel_count == 0
 
 
 def test_unknown_command_is_not_spoken(caplog: pytest.LogCaptureFixture) -> None:
@@ -489,6 +530,18 @@ def test_tone_and_wave_reach_audio_output() -> None:
     session.feed(b'{"hz": "loud", "length": 40, "type": "tone"}\n')
     assert audio.tones == [(440, 40, 50, 50)]
     assert audio.waves == ["waves\\error.wav"]
+
+
+def test_tone_and_wave_are_dropped_while_muted() -> None:
+    audio = FakeAudio()
+    session, _output, _sent = connected_session(audio=audio)
+    session.set_muted(True)
+    session.feed(b'{"hz": 440, "length": 40, "left": 50, "right": 50, "type": "tone"}\n')
+    session.feed(b'{"fileName": "waves\\\\error.wav", "asynchronous": true, "type": "wave"}\n')
+    session.set_muted(False)
+    session.feed(b'{"hz": 880, "length": 40, "left": 50, "right": 50, "type": "tone"}\n')
+    assert audio.tones == [(880, 40, 50, 50)]
+    assert audio.waves == []
 
 
 def test_available_languages_attribute() -> None:

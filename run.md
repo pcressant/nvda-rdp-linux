@@ -439,7 +439,8 @@ Other options:
 --audio-player CMD      player fed with a WAV file on stdin (default "pw-play -")
 --notify MODE           none, message, sound or both (default message)
 --keep-speech-on-blur   keep remote speech going when the RDP client loses
-                        focus (default: stop it, as NVDA's cancel would)
+                        focus (default: stop it, as NVDA's cancel would, and
+                        mute it until it is back)
 ```
 
 ## NVDA Sounds

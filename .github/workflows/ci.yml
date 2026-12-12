@@ -38,6 +38,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # nix develop makes its temporary directory under TMPDIR, by default
+      # the runner's long _temp path; the tests' Unix sockets and the golden
+      # tests' D-Bus socket must stay under the 108-byte limit.
+      TMPDIR: /tmp
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32

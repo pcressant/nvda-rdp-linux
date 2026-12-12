@@ -4,6 +4,7 @@ from typing import Self
 
 import pytest
 
+from nvda_rdp_linux import __version__
 from nvda_rdp_linux.app import parse_arguments, serve
 
 
@@ -12,6 +13,13 @@ def test_language_and_channel_options() -> None:
     assert (args.language, args.no_speech, args.no_braille) == ("de_DE", False, True)
     with pytest.raises(SystemExit):
         parse_arguments(["--no-speech", "--no-braille"])
+
+
+def test_version_option(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        parse_arguments(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out == f"nvda-rdp-client {__version__}\n"
 
 
 class FakeConnection:

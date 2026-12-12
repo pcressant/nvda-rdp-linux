@@ -21,6 +21,8 @@ nvda-rdp-settings \- read and change the driver settings of NVDA on the RDP clie
 .BR speech | braille
 .B set
 .I id value
+.br
+.B nvda-rdp-settings \-\-version
 .SH DESCRIPTION
 .B nvda-rdp-settings
 runs in a session served by
@@ -61,6 +63,10 @@ Change a setting. The value is a whole number within the range, one of
 .BR yes ,
 .BR no ,
 or the id or the name (case ignored) of a possible value.
+.SH OPTIONS
+.TP
+.B \-\-version
+Print the version and exit.
 .SH EXIT STATUS
 0 on success; 1 if the server of the channel does not answer, NVDA is not
 attached to the channel, or the setting or value is not valid.

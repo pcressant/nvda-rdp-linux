@@ -18,6 +18,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+from . import __version__
 from .client.audio import DEFAULT_PLAYER, AudioOutput, default_waves_dir
 from .client.braille import BrailleProtocolSession
 from .client.brltty import (
@@ -45,6 +46,7 @@ def _stop(_signal_number: int, _frame: object) -> None:
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="nvda-rdp-client")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--log-level", default="INFO")
     parser.add_argument(
         "--language",

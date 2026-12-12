@@ -21,6 +21,7 @@ import socket
 import sys
 from typing import Any
 
+from .. import __version__
 from .settings_service import socket_path
 
 TIMEOUT_SECONDS = 10
@@ -77,6 +78,7 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
         prog="nvda-rdp-settings",
         description="Read and change the driver settings of NVDA on the RDP client.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
         "channel", choices=("speech", "braille"), help="NVDA's synthesizer or braille display"
     )

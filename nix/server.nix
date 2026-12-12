@@ -4,6 +4,7 @@
 # packaging/server, with this package's store paths.
 {
   pkgs,
+  version,
   manPages,
   preload,
   source,
@@ -29,7 +30,7 @@ let
 in
 pkgs.stdenvNoCC.mkDerivation {
   pname = "nvda-rdp-server";
-  version = "0.5.0";
+  inherit version;
   src = ../packaging/server;
 
   dontConfigure = true;

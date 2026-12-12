@@ -1,5 +1,9 @@
 # NVDA RDP Linux
 
+[![CI](https://github.com/pcressant/nvda-rdp-linux/actions/workflows/ci.yml/badge.svg)](https://github.com/pcressant/nvda-rdp-linux/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/pcressant/nvda-rdp-linux)](https://github.com/pcressant/nvda-rdp-linux/releases/latest)
+[![Licence : GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE)
+
 Traduction française de [README.md](README.md), qui fait référence.
 
 NVDA RDP Linux apporte à Linux
@@ -135,6 +139,14 @@ Sous Arch Linux, les paquets se construisent avec `makepkg` depuis
 publiées. Debian 13 n'est pas pris en charge. Construction, tests
 en VM, publication et autres distributions :
 [docs/packaging.fr.md](docs/packaging.fr.md).
+
+## Modifications, contributions et sécurité
+
+* [CHANGELOG.fr.md](CHANGELOG.fr.md) : les changements de chaque version ;
+* [CONTRIBUTING.fr.md](CONTRIBUTING.fr.md) : rapports de bug, développement et
+  pull requests ;
+* [SECURITY.fr.md](SECURITY.fr.md) : comment signaler une vulnérabilité en
+  privé.
 
 ## Remerciements
 

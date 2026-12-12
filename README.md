@@ -1,5 +1,9 @@
 # NVDA RDP Linux
 
+[![CI](https://github.com/pcressant/nvda-rdp-linux/actions/workflows/ci.yml/badge.svg)](https://github.com/pcressant/nvda-rdp-linux/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/pcressant/nvda-rdp-linux)](https://github.com/pcressant/nvda-rdp-linux/releases/latest)
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE)
+
 NVDA RDP Linux brings
 [RDAccess](https://github.com/LeonarddeR/rdAccess), the NVDA add-on that sends
 speech and braille over RDP dynamic virtual channels, to Linux, on both sides
@@ -121,6 +125,13 @@ See [docs/server.md](docs/server.md) and `man nvda-rdp-server`.
 On Arch Linux, the packages are built with `makepkg` from `packaging/arch/`;
 the Debian packages are `.deb` files of the releases. Debian 13 is not
 supported. Building, testing in VMs, releasing, and other distributions: [docs/packaging.md](docs/packaging.md).
+
+## Changes, contributing and security
+
+* [CHANGELOG.md](CHANGELOG.md): the changes of each release;
+* [CONTRIBUTING.md](CONTRIBUTING.md): bug reports, development and pull
+  requests;
+* [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
 
 ## Credits
 

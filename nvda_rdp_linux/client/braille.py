@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 from ..common.braille import (
     ATTRIBUTE_GESTURE_MAP,
@@ -40,9 +40,12 @@ def _check_dimensions(num_cells: int, num_rows: int) -> None:
         raise ValueError("num_rows must divide num_cells")
 
 
-class BrailleOutput:
-    num_cells: int
-    num_rows: int
+class BrailleOutput(Protocol):
+    @property
+    def num_cells(self) -> int: ...
+
+    @property
+    def num_rows(self) -> int: ...
 
     def display(self, cells: list[int]) -> None: ...
 

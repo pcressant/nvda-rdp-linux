@@ -8,7 +8,7 @@ import signal
 from gi.repository import GLib
 
 try:  # GLib 2.80 moved the Unix functions to GLibUnix.
-    from gi.repository import GLibUnix
+    from gi.repository import GLibUnix  # type: ignore[attr-defined]
 
     _signal_add = GLibUnix.signal_add
 except ImportError:

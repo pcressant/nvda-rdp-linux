@@ -82,7 +82,8 @@ def build(repository: Path, log: distro_vm.Log) -> None:
         # The golden transcripts of the server's braille use these locales;
         # they are skipped where they are not installed.
         vm.run(
-            "printf 'fr_FR.UTF-8 UTF-8\\nen_US.UTF-8 UTF-8\\n' | sudo tee -a /etc/locale.gen >/dev/null"
+            "printf 'fr_FR.UTF-8 UTF-8\\nen_US.UTF-8 UTF-8\\n'"
+            " | sudo tee -a /etc/locale.gen >/dev/null"
             " && sudo locale-gen"
         )
         vm.put_tree(distro_vm.source_files(repository), SOURCE)

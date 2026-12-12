@@ -105,7 +105,8 @@ def main(argv: list[str] | None = None) -> int:
         answer = request(args.channel, message)
     except (OSError, ValueError) as error:
         print(
-            f"nvda-rdp-settings: the {args.channel} server of this session does not answer: {error}",
+            f"nvda-rdp-settings: the {args.channel} server of this session"
+            f" does not answer: {error}",
             file=sys.stderr,
         )
         return EXIT_ERROR

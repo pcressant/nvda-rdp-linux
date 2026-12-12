@@ -39,3 +39,50 @@ markers = [
 [tool.ruff]
 target-version = "py313"
 line-length = 100
+
+[tool.ruff.lint]
+select = [
+  "E", "W", "F", # pycodestyle, Pyflakes
+  "I",           # import order
+  "B",           # bugbear
+  "BLE",         # blind except
+  "C4",          # comprehensions
+  "PIE",
+  "PLC", "PLE", "PLW", # Pylint conventions, errors and warnings
+  "RUF",
+  "SIM",
+  "UP",          # pyupgrade
+]
+ignore = [
+  "PLC0415", # imports inside functions: optional or late dependencies on purpose
+  "PLW2901", # rebinding a loop variable to its normalized value
+  "RUF001", "RUF002", "RUF003", # typographic characters in strings and comments
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The fakes copy the classes of the libraries they stand for.
+"tests/golden/fakes/**" = ["UP042"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["nvda_rdp_linux"]
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+# Bindings shipped by Speech Dispatcher, BRLTTY, liblouis and AT-SPI, untyped.
+[[tool.mypy.overrides]]
+module = ["brlapi", "louis", "pyatspi", "speechd", "speechd.*"]
+ignore_missing_imports = true
+
+# pytest --cov: the golden tests run the client and the servers as
+# subprocesses, measured too.
+[tool.coverage.run]
+source = ["nvda_rdp_linux"]
+branch = true
+parallel = true
+patch = ["subprocess"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

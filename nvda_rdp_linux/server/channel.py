@@ -285,6 +285,7 @@ class Channel:
         kind = message.get("type")
         if kind == MESSAGE_PROTOCOL_VERSION:
             return
-        if kind == MESSAGE_ATTRIBUTE_VALUE:
-            self.attributes[message.get("attribute")] = message.get("value")
+        attribute = message.get("attribute")
+        if kind == MESSAGE_ATTRIBUTE_VALUE and isinstance(attribute, str):
+            self.attributes[attribute] = message.get("value")
         self._on_message(message)

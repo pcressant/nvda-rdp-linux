@@ -106,7 +106,8 @@ class RdAccessSession:
                     self.KIND,
                     item.data.hex(" "),
                 )
-            else:
+            elif isinstance(item, dict):
+                # The client decoder recognises no connection bytes.
                 self._handle_message(item)
 
     # Legacy negotiation

@@ -16,9 +16,9 @@ Synchronization: after a step that sends data, a barrier attribute request
 frame.  The client handles one channel's frames in order, so the barrier's
 answer marks the end of that step.  The barrier attribute must be one the
 client answers but never pushes on its own: the braille client pushes
-``numCells``, ``numCols`` and ``numRows`` after its protocol version.  Steps with asynchronous effects (focus, keys,
-disconnection) wait until the trace and the sockets have been quiet for
-``SETTLE_SECONDS``.
+``numCells``, ``numCols`` and ``numRows`` after its protocol version.  Steps
+with asynchronous effects (focus, keys, disconnection) wait until the trace
+and the sockets have been quiet for ``SETTLE_SECONDS``.
 
 Startup is not timed: the client's main thread (Speech Dispatcher, AT-SPI)
 and its BrlAPI connection thread start concurrently.  A scenario lists in

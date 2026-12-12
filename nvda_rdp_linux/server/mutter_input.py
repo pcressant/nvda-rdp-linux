@@ -12,6 +12,7 @@ is created again if Mutter closed it.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from typing import Any
 
@@ -81,8 +82,6 @@ class MutterKeyInjector:
 
     def close(self) -> None:
         if self._session is not None and self._bus is not None:
-            try:
+            with contextlib.suppress(GLib.Error):
                 self._call(self._session, SESSION_INTERFACE, "Stop")
-            except GLib.Error:
-                pass
         self._session = None

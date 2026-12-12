@@ -41,7 +41,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeGuard
 
 import louis
 
@@ -208,10 +208,14 @@ class BrailleInput:
             if isinstance(model, str) and model:
                 sources.insert(0, f"br({source}.{model}):")
             routing_index = message.get("routingIndex")
-            indexed = "+" not in gesture_id and _is_index(routing_index)
+            index_suffix = (
+                str(routing_index + 1)
+                if "+" not in gesture_id and _is_index(routing_index)
+                else None
+            )
             for prefix in sources:
-                if indexed:
-                    identifiers.append(f"{prefix}{gesture_id}{routing_index + 1}")
+                if index_suffix is not None:
+                    identifiers.append(f"{prefix}{gesture_id}{index_suffix}")
                 identifiers.append(f"{prefix}{gesture_id}")
         dots = message.get("dots")
         if isinstance(dots, int) and not isinstance(dots, bool):
@@ -347,5 +351,5 @@ class BrailleInput:
             self.injector.press([char_keysym(char)])
 
 
-def _is_index(value: object) -> bool:
+def _is_index(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0

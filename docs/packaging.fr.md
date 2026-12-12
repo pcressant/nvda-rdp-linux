@@ -152,16 +152,27 @@ sid devrait fonctionner mais n'est pas testé. Debian 13 n'est pas pris en
 charge : son GNOME 48 ne peut pas accueillir le serveur (voir
 [server.fr.md](server.fr.md)).
 
-Pour publier :
+Pour publier la version X.Y.Z :
 
-1. commiter les modifications ; construire depuis un arbre de travail propre,
-   puisque la construction prend aussi les modifications non commitées ;
-2. ajouter une entrée à `packaging/debian/changelog` avec la nouvelle version
-   (`dch` ou à la main) ;
-3. lancer `nix run .#build-debian`, puis `nix run .#test-debian` ;
-4. publier les quatre fichiers `.deb` de `dist/debian/`. Les paquets
-   `-dbgsym` contiennent les symboles de débogage et n'ont pas besoin d'être
-   publiés.
+1. mettre `__version__` dans `nvda_rdp_linux/__init__.py`, et la même
+   version dans chaque fichier que liste `tests/test_version.py` (projets
+   CMake, `PKGBUILD` et `.SRCINFO`, pages de manuel) ; le test échoue tant
+   qu'ils ne sont pas tous d'accord ;
+2. dans `CHANGELOG.md` et `CHANGELOG.fr.md`, transformer la section « Non
+   publié » en `## [X.Y.Z] - date` et mettre à jour les liens en bas ;
+3. ajouter une entrée à `packaging/debian/changelog` (`dch` ou à la main) ;
+4. facultatif : lancer `nix run .#build-debian` puis `nix run .#test-debian`
+   depuis un arbre de travail propre, puisque la construction prend aussi les
+   modifications non commitées ;
+5. commiter, puis étiqueter et pousser :
+   `git tag vX.Y.Z && git push origin main vX.Y.Z`.
+
+L'étiquette lance le workflow de publication (`.github/workflows/release.yml`).
+Il vérifie que l'étiquette correspond à `__version__`, construit les paquets
+Debian dans une VM Debian forky, lance leur test système et publie la release
+GitHub avec les quatre fichiers `.deb`, leurs `SHA256SUMS` et la section de la
+version dans `CHANGELOG.md` comme notes. Les paquets `-dbgsym` contiennent les
+symboles de débogage et ne sont pas publiés.
 
 Pour les installer :
 

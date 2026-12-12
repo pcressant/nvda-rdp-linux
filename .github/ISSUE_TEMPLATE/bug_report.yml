@@ -1,0 +1,71 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. A security problem is not reported here:
+        see SECURITY.md. Logs at DEBUG level contain what was spoken and shown
+        in braille: read them and remove anything private before attaching them.
+  - type: dropdown
+    id: side
+    attributes:
+      label: Side
+      options:
+        - "Client: Linux user, remote Windows NVDA"
+        - "Server: Windows NVDA user, remote GNOME session"
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation
+      options:
+        - NixOS (overlay or module)
+        - Arch Linux (makepkg)
+        - Debian forky (.deb of a release)
+        - From the source tree (nix develop)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: >
+        nvda-rdp-client --version (or nvda-rdp-settings --version on a server),
+        distribution, FreeRDP or Remmina, NVDA and RDAccess on Windows, GNOME
+        on a server, braille display if braille is involved.
+      placeholder: |
+        nvda-rdp-linux 0.5.0
+        Debian forky, xfreerdp3 3.x
+        NVDA 2026.2, RDAccess 2.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what was expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Connect with ...
+        2. In NVDA, press ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >
+        Client: journalctl --user -u nvda-rdp-client, with
+        --log-level DEBUG if possible (see run.md, "Reading the Logs").
+        Server: journalctl -b -t nvda-rdp-server-session
+        -t nvda-rdp-brlapi-server -t gnome-remote-desktop-daemon
+        (see docs/server.md, "Diagnostics").
+      render: text

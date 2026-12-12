@@ -1,0 +1,22 @@
+name: Feature request
+description: Something NVDA RDP Linux could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Need
+      description: What you are trying to do, and what prevents it today.
+    validations:
+      required: true
+  - type: textarea
+    id: rdaccess
+    attributes:
+      label: RDAccess behaviour
+      description: >
+        If it concerns the protocol: what NVDA and RDAccess do on Windows
+        (links to the RDAccess source or a captured session are welcome).
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal

@@ -138,15 +138,24 @@ The packages are built and tested on Debian forky (testing), amd64; sid is
 likely to work but is not tested. Debian 13 is not supported: its GNOME 48
 cannot host the server (see [server.md](server.md)).
 
-To release:
+To release version X.Y.Z:
 
-1. commit the changes; build from a clean working tree, since the build takes
-   uncommitted changes too;
-2. add an entry to `packaging/debian/changelog` with the new version (`dch`
-   or by hand);
-3. run `nix run .#build-debian`, then `nix run .#test-debian`;
-4. publish the four `.deb` files of `dist/debian/`. The `-dbgsym` packages
-   are debug symbols and need not be published.
+1. set `__version__` in `nvda_rdp_linux/__init__.py`, and the same version
+   in every file that `tests/test_version.py` lists (CMake projects,
+   `PKGBUILD` and `.SRCINFO`, man pages); the test fails until they all agree;
+2. in `CHANGELOG.md` and `CHANGELOG.fr.md`, turn the Unreleased section into
+   `## [X.Y.Z] - date` and update the links at the bottom;
+3. add an entry to `packaging/debian/changelog` (`dch` or by hand);
+4. optionally, run `nix run .#build-debian` then `nix run .#test-debian`
+   from a clean working tree, since the build takes uncommitted changes too;
+5. commit, then tag and push: `git tag vX.Y.Z && git push origin main vX.Y.Z`.
+
+The tag starts the release workflow (`.github/workflows/release.yml`). It
+checks that the tag matches `__version__`, builds the Debian packages in a
+Debian forky VM, runs their system test, and publishes the GitHub release
+with the four `.deb` files, their `SHA256SUMS` and the version's section of
+`CHANGELOG.md` as notes. The `-dbgsym` packages are debug symbols and are not
+published.
 
 Install them with:
 

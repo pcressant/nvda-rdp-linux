@@ -151,6 +151,23 @@ def describe_message(payload: bytes) -> dict[str, Any]:
     return describe_payload(payload)
 
 
+# A private session bus: nothing but a socket in the scenario's runtime
+# directory, open to the processes of the test.
+BUS_CONFIG = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:dir={directory}</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+"""
+
+
 class ChannelPeer:
     """The RDAccess client end of one channel, as the preload hands it over."""
 
@@ -343,16 +360,24 @@ class ServerRun:
         return environment
 
     def _start_bus(self) -> None:
-        bus = subprocess.Popen(
-            ["dbus-daemon", "--session", "--nofork", "--nopidfile", "--print-address=1"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env=self._base_environment(),
-        )
+        # A configuration of its own: "--session" would also read the host's
+        # /etc/dbus-1/session.d, which another distribution's dbus-daemon may
+        # refuse (Ubuntu's, on CI runners).
+        config = self.workdir / "bus.conf"
+        config.write_text(BUS_CONFIG.format(directory=self.runtime))
+        log_path = self.workdir / "dbus-daemon.log"
+        with log_path.open("wb") as log:
+            bus = subprocess.Popen(
+                ["dbus-daemon", f"--config-file={config}", "--nofork", "--print-address=1"],
+                stdout=subprocess.PIPE,
+                stderr=log,
+                env=self._base_environment(),
+            )
         self.processes.append(bus)
+        assert bus.stdout is not None
         self.bus_address = bus.stdout.readline().decode().strip()
         if not self.bus_address:
-            raise HarnessError("dbus-daemon did not start")
+            raise HarnessError(f"dbus-daemon did not start: {log_path.read_text().strip()}")
 
     def _start_fake_services(self) -> None:
         environment = self._base_environment()

@@ -11,6 +11,10 @@
         "aarch64-linux"
       ];
       forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
+      # The single source of the version, nvda_rdp_linux/__init__.py.
+      version = builtins.head (
+        builtins.match ''.*__version__ = "([^"]+)".*'' (builtins.readFile ./nvda_rdp_linux/__init__.py)
+      );
       pkgsFor =
         system:
         import nixpkgs {
@@ -131,7 +135,8 @@
           );
         in
         pkgs.symlinkJoin {
-          name = "nvda-rdp-linux-client";
+          pname = "nvda-rdp-linux-client";
+          inherit version;
           paths = [
             launcher
             unit
@@ -145,7 +150,7 @@
         pkgs:
         pkgs.stdenv.mkDerivation {
           pname = "nvda-rdp-grd-preload";
-          version = "0.5.0";
+          inherit version;
           src = ./grd-preload;
           nativeBuildInputs = [
             pkgs.cmake
@@ -157,7 +162,7 @@
       mkServer =
         pkgs:
         import ./nix/server.nix {
-          inherit pkgs;
+          inherit pkgs version;
           manPages = [
             (manPage pkgs "nvda-rdp-server.7")
             (manPage pkgs "nvda-rdp-settings.1")

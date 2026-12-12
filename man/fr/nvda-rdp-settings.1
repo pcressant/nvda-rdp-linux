@@ -22,6 +22,8 @@ nvda-rdp-settings \- lire et changer les réglages des pilotes de NVDA sur le cl
 .BR speech | braille
 .B set
 .I id valeur
+.br
+.B nvda-rdp-settings \-\-version
 .SH DESCRIPTION
 .B nvda-rdp-settings
 s'exécute dans une session servie par
@@ -62,6 +64,10 @@ Change un réglage. La valeur est un nombre entier dans l'intervalle, l'un de
 .BR no ,
 ou l'identifiant ou le nom (sans tenir compte de la casse) d'une valeur
 possible.
+.SH OPTIONS
+.TP
+.B \-\-version
+Afficher la version et quitter.
 .SH CODE DE RETOUR
 0 en cas de succès ; 1 si le serveur du canal ne répond pas, si NVDA n'est
 pas rattaché au canal, ou si le réglage ou la valeur n'est pas valable.

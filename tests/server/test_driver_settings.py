@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from nvda_rdp_linux import __version__
 from nvda_rdp_linux.server import settings_cli
 from nvda_rdp_linux.server.driver_settings import (
     KIND_BOOLEAN,
@@ -177,3 +178,10 @@ def test_cli_without_server(
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     assert settings_cli.main(["braille", "list"]) == settings_cli.EXIT_ERROR
     assert "the braille server of this session does not answer" in capsys.readouterr().err
+
+
+def test_settings_cli_version(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        settings_cli.parse_arguments(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out == f"nvda-rdp-settings {__version__}\n"

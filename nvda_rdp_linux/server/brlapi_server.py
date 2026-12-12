@@ -23,6 +23,7 @@ entered tty mode and accepts them.
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import logging
 import os
@@ -245,10 +246,8 @@ class BrlapiServer:
         if conn.watch_id:
             GLib.source_remove(conn.watch_id)
             conn.watch_id = 0
-        try:
+        with contextlib.suppress(OSError):
             conn.sock.close()
-        except OSError:
-            pass
         if conn in self._connections:
             self._connections.remove(conn)
             LOG.info("BrlAPI client disconnected")

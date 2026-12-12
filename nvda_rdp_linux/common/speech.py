@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeGuard
 
 DRIVER_TYPE = b"S"
 CHANNEL_NAME = "NVDA-SPEECH"
@@ -37,7 +37,7 @@ ATTRIBUTE_SUPPORTED_COMMANDS = "supportedCommands"
 ATTRIBUTE_AVAILABLE_LANGUAGES = "_availableLanguages"
 
 
-def is_number(value: object) -> bool:
+def is_number(value: object) -> TypeGuard[int | float]:
     """A finite JSON number; booleans are not numbers."""
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 

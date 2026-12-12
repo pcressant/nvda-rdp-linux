@@ -196,8 +196,12 @@
           pkgs = pkgsFor system;
           python = pkgs.python3.withPackages (pythonPackages: [
             pythonPackages.pytest
+            pythonPackages.pytest-cov
             pythonPackages.pyatspi
             pythonPackages.pygobject3
+            # Type checking (mypy, configured in pyproject.toml)
+            pythonPackages.mypy
+            pythonPackages.pygobject-stubs
           ]);
         in
         {
@@ -221,6 +225,12 @@
 
                 # C/C++ editor tooling, formatting, and static analysis
                 clang-tools
+
+                # Man page linting: mandoc -T lint
+                mandoc
+
+                # Git hooks of .pre-commit-config.yaml
+                pre-commit
               ]
               ++ clientTools pkgs
               ++ testTools pkgs;

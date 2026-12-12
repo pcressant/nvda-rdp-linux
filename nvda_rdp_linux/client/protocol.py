@@ -496,7 +496,7 @@ class ProtocolSession(RdAccessSession):
         length = message.get("length")
         left = message.get("left", 50)
         right = message.get("right", 50)
-        if not all(is_number(value) for value in (hz, length, left, right)):
+        if not (is_number(hz) and is_number(length) and is_number(left) and is_number(right)):
             LOG.error("invalid tone message: %r", message)
         elif self._muted:
             LOG.debug("ignoring tone hz=%r length=%r while muted", hz, length)

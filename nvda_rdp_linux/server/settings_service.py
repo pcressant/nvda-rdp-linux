@@ -21,6 +21,7 @@ An answer is ``{"ok": true, ...}`` or ``{"ok": false, "error": code,
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -113,10 +114,8 @@ class SettingsService:
 
     def start(self) -> None:
         os.makedirs(os.path.dirname(self._path), mode=0o700, exist_ok=True)
-        try:
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(self._path)
-        except FileNotFoundError:
-            pass
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
         try:
             listener.bind(self._path)
@@ -139,10 +138,8 @@ class SettingsService:
         if self._listener is not None:
             self._listener.close()
             self._listener = None
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(self._path)
-            except OSError:
-                pass
 
     def _on_accept(self, _fd: int, _condition: GLib.IOCondition) -> bool:
         assert self._listener is not None

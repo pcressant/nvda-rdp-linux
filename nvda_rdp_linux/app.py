@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import logging
 import signal
 import threading
@@ -144,9 +145,7 @@ def serve(
         except OSError:
             return
         with connection:
-            session = make_session(
-                lambda payload, connection=connection: send_frame(connection, payload)
-            )
+            session = make_session(functools.partial(send_frame, connection))
             on_session(session)
             try:
                 session.connect()

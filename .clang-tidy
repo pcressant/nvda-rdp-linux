@@ -1,0 +1,22 @@
+---
+# Static analysis of the C code: clang-tidy -p <cmake build directory> <file>.
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-reserved-identifier,
+  -cert-dcl37-c,
+  -cert-dcl51-cpp,
+  -cert-err33-c,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -misc-include-cleaner
+# bugprone-reserved-identifier and cert-dcl37-c: _GNU_SOURCE.
+# cert-err33-c: the unchecked results are those of logging (fprintf, fflush).
+# DeprecatedOrUnsafeBufferHandling: wants C11 Annex K, which glibc lacks.
+# misc-include-cleaner: WinPR and FreeRDP are used through umbrella headers.
+WarningsAsErrors: "*"

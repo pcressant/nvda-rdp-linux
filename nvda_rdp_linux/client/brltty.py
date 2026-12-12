@@ -71,7 +71,7 @@ def translate_key(key: dict[str, int], api: Any, names: dict[int, str], model: s
         return None
     command = key.get("command")
     argument = key.get("argument", 0)
-    name = names.get(command)
+    name = names.get(command) if command is not None else None
     if name is None:
         LOG.debug("ignoring unknown BrlAPI command %r", command)
         return None

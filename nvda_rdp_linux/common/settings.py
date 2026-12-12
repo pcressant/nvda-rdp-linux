@@ -40,7 +40,7 @@ _LABELS = {
 
 
 def labels_for(language: str) -> dict[str, tuple[str, str]]:
-    return _LABELS.get(language.split("_")[0].split("-")[0].casefold(), _LABELS["en"])
+    return _LABELS.get(language.partition("_")[0].partition("-")[0].casefold(), _LABELS["en"])
 
 
 def setting_attribute(setting_id: str) -> str:

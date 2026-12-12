@@ -31,7 +31,9 @@ _MESSAGES = {
 
 
 def message_for(kind: str, connected: bool, language: str) -> str:
-    messages = _MESSAGES.get(language.split("_")[0].split("-")[0].casefold(), _MESSAGES["en"])
+    messages = _MESSAGES.get(
+        language.partition("_")[0].partition("-")[0].casefold(), _MESSAGES["en"]
+    )
     return messages[(kind, connected)]
 
 

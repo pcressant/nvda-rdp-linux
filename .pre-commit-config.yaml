@@ -1,0 +1,27 @@
+# Fast checks before each commit, with the tools of the dev shell:
+#   nix develop --command pre-commit install
+# scripts/lint runs these and the slower ones (mypy, clang-tidy, mandoc).
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check --force-exclude
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format --check --force-exclude
+        language: system
+        types: [python]
+      - id: clang-format
+        name: clang-format
+        entry: clang-format --dry-run --Werror
+        language: system
+        types: [c]
+      - id: version
+        name: version consistency
+        entry: python -m pytest -q -p no:cacheprovider tests/test_version.py
+        language: system
+        pass_filenames: false
+        files: ^(nvda_rdp_linux/__init__\.py|CHANGELOG(\.fr)?\.md|man/|packaging/|.*CMakeLists\.txt)

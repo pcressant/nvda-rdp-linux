@@ -1,0 +1,9 @@
+# The versions of the GitHub Actions used by the workflows.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: CI

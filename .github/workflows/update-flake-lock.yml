@@ -1,0 +1,25 @@
+# Once a month, a pull request that updates flake.lock (nixpkgs), so that CI
+# tests the update before it is merged.
+name: Update flake.lock
+
+on:
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - uses: DeterminateSystems/update-flake-lock@v29
+        with:
+          pr-title: Update flake.lock
+          pr-labels: dependencies

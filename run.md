@@ -128,12 +128,12 @@ Inside `nix develop`:
 
 ```bash
 pytest -q
-ruff check nvda_rdp_linux tests nix/distro-vm
-ruff format --check nvda_rdp_linux tests nix/distro-vm
-clang-format --dry-run --Werror freerdp-plugin/nvda_rdp_dvc.c grd-preload/nvda_rdp_grd_preload.c
+pytest -q --cov    # the same, with code coverage
+scripts/lint       # ruff, mypy, clang-format, clang-tidy, mandoc
 ```
 
-`pytest` runs the client, common and server tests. The golden tests replay
+`scripts/lint` runs the static checks of CI. `pytest` runs the client, common
+and server tests. The golden tests replay
 black-box scenarios against the client and server processes and compare
 their output with recorded transcripts (`tests/golden/README.md`).
 
@@ -143,6 +143,11 @@ Run the complete flake check, which also runs the NixOS system test in VMs
 ```bash
 nix flake check
 ```
+
+GitHub Actions runs `scripts/lint`, `pytest` with coverage and the Nix
+package builds for every push and pull request
+(`.github/workflows/ci.yml`), the NixOS system test for every push to `main`,
+and, on demand, the Arch Linux and Debian builds and tests in VMs.
 
 The tests cover fragmented and concatenated IPC framing, JSON Lines, fragmented UTF-8, real-world fixtures, `speak` and all supported speech commands, `cancel`, `pause_speech`, tones and waves (including path traversal refusal), driver settings, braille gestures and gesture map, Caps Lock synchronization, notifications, reconnections, and outgoing handshake responses. Messages that were not captured from a real session are marked as synthetic in the tests.
 

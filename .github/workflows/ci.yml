@@ -1,0 +1,125 @@
+# Lint, tests and package builds of every push and pull request.
+# The system tests in VMs need KVM: GitHub's Linux runners have it, and
+# install-nix-action opens it to Nix (enable_kvm).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      distro-vm:
+        description: Also build and test the Arch Linux and Debian packages in VMs
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-devshell-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-devshell-${{ runner.os }}-
+      - name: Static checks (ruff, mypy, clang-format, clang-tidy, mandoc)
+        run: nix develop --command scripts/lint
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-devshell-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-devshell-${{ runner.os }}-
+      - name: Locales of the golden tests
+        # Nix's glibc does not read the runner's locales. The braille golden
+        # transcripts need fr_FR.UTF-8 and are skipped without it.
+        run: |
+          locales=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#glibcLocales)
+          echo "LOCALE_ARCHIVE=$locales/lib/locale/locale-archive" >> "$GITHUB_ENV"
+      - name: Unit, contract and golden tests, with coverage
+        run: >
+          nix develop --command python -m pytest -ra
+          --cov --cov-report=term --cov-report=xml --junitxml=pytest.xml
+      - name: Coverage summary
+        if: always()
+        run: |
+          nix develop --command coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-results
+          path: |
+            pytest.xml
+            coverage.xml
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-build-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'nix/**') }}
+          restore-prefixes-first-match: nix-build-${{ runner.os }}-
+      - name: Build the Nix packages
+        run: nix build --print-build-logs .#client .#server .#grd-preload .#freerdp-with-nvda-rdp
+
+  nixos-test:
+    # Two NixOS VMs: GNOME Remote Desktop with nvda-rdp-server, and a client.
+    if: github.event_name != 'pull_request'
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-nixos-test-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'nix/**') }}
+          restore-prefixes-first-match: nix-nixos-test-${{ runner.os }}-
+      - name: NixOS system test
+        run: nix build --print-build-logs .#checks.x86_64-linux.server
+
+  distro-vm:
+    # Arch Linux and Debian forky packages built and tested in VMs of the
+    # distribution. On demand only: they download the images and packages.
+    if: github.event_name == 'workflow_dispatch' && inputs.distro-vm
+    needs: [lint, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [arch, debian]
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the Arch package version comes from git describe
+      - uses: cachix/install-nix-action@v32
+      - name: Build
+        run: nix run .#build-${{ matrix.distribution }}
+      - name: System test
+        run: nix run .#test-${{ matrix.distribution }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.distribution }}-packages-and-logs
+          path: |
+            dist/${{ matrix.distribution }}/
+            logs/

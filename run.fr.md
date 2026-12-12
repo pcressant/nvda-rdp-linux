@@ -158,12 +158,12 @@ Dans `nix develop` :
 
 ```bash
 pytest -q
-ruff check nvda_rdp_linux tests nix/distro-vm
-ruff format --check nvda_rdp_linux tests nix/distro-vm
-clang-format --dry-run --Werror freerdp-plugin/nvda_rdp_dvc.c grd-preload/nvda_rdp_grd_preload.c
+pytest -q --cov    # la même chose, avec la couverture du code
+scripts/lint       # ruff, mypy, clang-format, clang-tidy, mandoc
 ```
 
-`pytest` lance les tests du client, du code commun et du serveur. Les tests
+`scripts/lint` lance les vérifications statiques de la CI. `pytest` lance les
+tests du client, du code commun et du serveur. Les tests
 golden rejouent des scénarios en boîte noire contre les processus du client
 et du serveur, et comparent leur sortie à des transcriptions enregistrées
 (`tests/golden/README.md`).
@@ -174,6 +174,11 @@ système NixOS dans des VM (KVM), depuis la racine du dépôt :
 ```bash
 nix flake check
 ```
+
+GitHub Actions lance `scripts/lint`, `pytest` avec la couverture et la
+construction des paquets Nix à chaque push et chaque pull request
+(`.github/workflows/ci.yml`), le test système NixOS à chaque push sur `main`
+et, à la demande, les constructions et tests Arch Linux et Debian dans des VM.
 
 Les tests couvrent les trames IPC fragmentées et concaténées, JSON Lines,
 l'UTF-8 fragmenté, les captures réelles, `speak` et toutes les commandes de

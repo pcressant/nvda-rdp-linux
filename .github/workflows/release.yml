@@ -1,0 +1,67 @@
+# A tag vX.Y.Z publishes the GitHub release of version X.Y.Z: the Debian
+# packages, built and tested in Debian forky VMs, their checksums, and the
+# version's section of CHANGELOG.md as release notes.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag against the version
+        id: version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' nvda_rdp_linux/__init__.py)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v heading="## [$VERSION]" '
+            index($0, "## [") == 1 { if (found) exit; found = index($0, heading) == 1; next }
+            /^\[[^]]+\]: / { if (found) exit }
+            found
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::CHANGELOG.md has no section for $VERSION"
+            exit 1
+          fi
+      - uses: cachix/install-nix-action@v32
+      - name: Build the Debian packages
+        run: nix run .#build-debian
+      - name: System test of the Debian packages
+        run: nix run .#test-debian
+      - name: Checksums
+        working-directory: dist/debian
+        run: |
+          rm -f ./*-dbgsym_*.deb
+          sha256sum ./*.deb > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: debian-packages-and-logs
+          path: |
+            dist/debian/
+            logs/
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: ${{ steps.version.outputs.version }}
+          body_path: release-notes.md
+          files: |
+            dist/debian/*.deb
+            dist/debian/SHA256SUMS

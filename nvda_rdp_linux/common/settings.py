@@ -14,13 +14,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .language import primary_language
+
 SETTING_ATTRIBUTE_PREFIX = "setting_"
+AVAILABLE_VALUES_PREFIX = "available"
+AVAILABLE_VALUES_SUFFIX = "s"
 
 SETTING_VOICE = "voice"
 SETTING_RATE = "rate"
 SETTING_PITCH = "pitch"
 SETTING_VOLUME = "volume"
-NUMERIC_SETTINGS = (SETTING_RATE, SETTING_PITCH, SETTING_VOLUME)
 
 # (label with accelerator, settings ring label), as in NVDA's synthDriverHandler.
 _LABELS = {
@@ -40,7 +43,7 @@ _LABELS = {
 
 
 def labels_for(language: str) -> dict[str, tuple[str, str]]:
-    return _LABELS.get(language.partition("_")[0].partition("-")[0].casefold(), _LABELS["en"])
+    return _LABELS.get(primary_language(language), _LABELS["en"])
 
 
 def setting_attribute(setting_id: str) -> str:
@@ -55,7 +58,14 @@ def setting_id_from_attribute(attribute: str) -> str | None:
 
 def available_values_attribute(setting_id: str) -> str:
     """Mirror ``SettingsAccessorBase._getAvailableSettingsPropertyName``."""
-    return f"available{setting_id.capitalize()}s"
+    return f"{AVAILABLE_VALUES_PREFIX}{setting_id.capitalize()}{AVAILABLE_VALUES_SUFFIX}"
+
+
+def is_available_values_attribute(attribute: str) -> bool:
+    """Whether ``attribute`` is the ``available<Id>s`` of some setting."""
+    return attribute.startswith(AVAILABLE_VALUES_PREFIX) and attribute.endswith(
+        AVAILABLE_VALUES_SUFFIX
+    )
 
 
 @dataclass(frozen=True)

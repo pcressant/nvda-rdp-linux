@@ -17,30 +17,27 @@ from collections.abc import Callable
 from typing import Any
 
 from ..common import settings
+from ..common.language import nvda_language, speechd_language
 from ..common.speech import DEFAULT_PROSODY, Prosody
 
 LOG = logging.getLogger(__name__)
 
 DEFAULT_PITCH = 50
 DEFAULT_VOLUME = 100
+DEFAULT_ORCA_RATE = 75
+DEFAULT_OUTPUT_MODULE = "espeak-ng"
+
+
+def percent_to_ssip(value: int) -> int:
+    """A rate, pitch or volume from NVDA's (and Orca's) 0–100 scale to SSIP's."""
+    if not 0 <= value <= 100:
+        raise ValueError("voice parameters must be between 0 and 100")
+    return 2 * value - 100
 
 
 def orca_rate_to_ssip(rate: int) -> int:
-    if not 0 <= rate <= 100:
-        raise ValueError("Orca-compatible rate must be between 0 and 100")
-    return 2 * rate - 100
-
-
-percent_to_ssip = orca_rate_to_ssip
-
-
-def nvda_language_to_ssip(language: str) -> str:
-    """NVDA uses ``fr_FR``; Speech Dispatcher uses ``fr-FR``."""
-    return language.replace("_", "-")
-
-
-def ssip_language_to_nvda(language: str) -> str:
-    return language.replace("-", "_")
+    """Orca's rate, on the same 0–100 scale, as SSIP's."""
+    return percent_to_ssip(rate)
 
 
 def ssml_with_marks(text: str, marks: tuple[tuple[int, str], ...]) -> str:
@@ -81,8 +78,8 @@ class SpeechDispatcherOutput:
         self,
         *,
         language: str = "fr",
-        orca_rate: int = 75,
-        output_module: str = "espeak-ng",
+        orca_rate: int = DEFAULT_ORCA_RATE,
+        output_module: str = DEFAULT_OUTPUT_MODULE,
         pitch: int = DEFAULT_PITCH,
         volume: int = DEFAULT_VOLUME,
     ) -> None:
@@ -98,7 +95,7 @@ class SpeechDispatcherOutput:
             autospawn=True,
         )
         self._client.set_output_module(output_module)
-        self._client.set_language(nvda_language_to_ssip(language))
+        self._client.set_language(speechd_language(language))
         ssip_rate = orca_rate_to_ssip(orca_rate)
         self._client.set_rate(ssip_rate)
         self._language = language
@@ -245,7 +242,7 @@ class SpeechDispatcherOutput:
     def _apply_language(self, language: str) -> None:
         if language == self._applied_language:
             return
-        self._client.set_language(nvda_language_to_ssip(language))
+        self._client.set_language(speechd_language(language))
         self._applied_language = language
 
     def _apply_prosody(self, setting_id: str, prosody: Prosody) -> None:
@@ -266,7 +263,7 @@ class SpeechDispatcherOutput:
         """Encode like RDAccess's ``encodeAvailableLanguages``: sorted, None last."""
         languages: set[str | None] = {self._language}
         for _name, language, _variant in self._synthesis_voices():
-            languages.add(ssip_language_to_nvda(language) if language else None)
+            languages.add(nvda_language(language) if language else None)
         return sorted(languages, key=lambda lang: (lang is None, lang or ""))
 
     # Driver settings management
@@ -278,13 +275,14 @@ class SpeechDispatcherOutput:
             result.append(settings.encode_string_setting(settings.SETTING_VOICE, language))
         result.extend(
             [
-                settings.encode_numeric_setting(settings.NumericSetting("rate"), language),
-                settings.encode_numeric_setting(settings.NumericSetting("pitch"), language),
-                settings.encode_numeric_setting(
-                    settings.NumericSetting("volume", default=DEFAULT_VOLUME, normal_step=5),
-                    language,
-                ),
+                settings.encode_numeric_setting(settings.NumericSetting(setting_id), language)
+                for setting_id in (settings.SETTING_RATE, settings.SETTING_PITCH)
             ]
+        )
+        result.append(
+            settings.encode_numeric_setting(
+                settings.NumericSetting(settings.SETTING_VOLUME, default=DEFAULT_VOLUME), language
+            )
         )
         return result
 
@@ -320,7 +318,7 @@ class SpeechDispatcherOutput:
             name: settings.encode_voice_info(
                 name,
                 f"{name} ({variant})" if variant else name,
-                ssip_language_to_nvda(language) if language else None,
+                nvda_language(language) if language else None,
             )
             for name, language, variant in self._synthesis_voices()
         }
@@ -328,7 +326,7 @@ class SpeechDispatcherOutput:
     def _current_voice(self) -> str | None:
         if self._voice is None:
             voices = self._synthesis_voices()
-            wanted = nvda_language_to_ssip(self._language).casefold()
+            wanted = speechd_language(self._language).casefold()
             for name, language, _variant in voices:
                 if language and language.casefold().startswith(wanted):
                     self._voice = name

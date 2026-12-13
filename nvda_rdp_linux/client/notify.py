@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from ..common.language import primary_language
 from .audio import AudioOutput
 
 LOG = logging.getLogger(__name__)
@@ -31,10 +32,7 @@ _MESSAGES = {
 
 
 def message_for(kind: str, connected: bool, language: str) -> str:
-    messages = _MESSAGES.get(
-        language.partition("_")[0].partition("-")[0].casefold(), _MESSAGES["en"]
-    )
-    return messages[(kind, connected)]
+    return _MESSAGES.get(primary_language(language), _MESSAGES["en"])[(kind, connected)]
 
 
 class ConnectionNotifier:

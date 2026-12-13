@@ -20,6 +20,9 @@ def test_long_text_is_converted_entirely() -> None:
 
 
 def test_computer_table_follows_the_locale(monkeypatch: pytest.MonkeyPatch) -> None:
+    # LC_ALL and LC_MESSAGES take precedence over LANG.
+    monkeypatch.delenv("LC_ALL", raising=False)
+    monkeypatch.delenv("LC_MESSAGES", raising=False)
     monkeypatch.setenv("LANG", "fr_FR.UTF-8")
     assert computer_table("/t").endswith("fr-bfu-comp8.utb")
     monkeypatch.setenv("LANG", "en_GB.UTF-8")

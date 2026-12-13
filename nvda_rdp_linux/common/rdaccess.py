@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeGuard
 
 LOG = logging.getLogger(__name__)
 
@@ -43,6 +44,19 @@ ATTRIBUTE_TIME_SINCE_INPUT = "timeSinceInput"
 ATTRIBUTE_NVDA_VERSION = "nvdaVersion"
 ATTRIBUTE_RDACCESS_VERSION = "rdAccessVersion"
 ATTRIBUTE_CAPS_LOCK_TOGGLE = "capsLockToggle"
+
+
+# JSON values
+
+
+def is_int(value: object) -> TypeGuard[int]:
+    """A JSON integer; booleans are not integers."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_number(value: object) -> TypeGuard[int | float]:
+    """A finite JSON number; booleans are not numbers."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 # Legacy attribute frames

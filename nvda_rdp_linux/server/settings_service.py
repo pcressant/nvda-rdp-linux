@@ -32,24 +32,23 @@ from typing import Any
 from gi.repository import GLib
 
 from .driver_settings import KIND_BOOLEAN, KIND_NUMERIC, Choice, DriverSettings, Setting
+from .paths import settings_socket_path
 
 LOG = logging.getLogger(__name__)
 
-STATE_DIRECTORY = "nvda-rdp-server"
 MAX_REQUEST = 4096
 TRUE_WORDS = ("on", "true", "yes", "1")
 FALSE_WORDS = ("off", "false", "no", "0")
-
-
-def socket_path(channel: str) -> str:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    return os.path.join(runtime, STATE_DIRECTORY, f"{channel}-settings.sock")
 
 
 class SettingsError(Exception):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+def _values_unknown(setting: Setting) -> SettingsError:
+    return SettingsError("no-values", f"the possible values of {setting.id} are unknown")
 
 
 def describe(setting: Setting, value: object, choices: list[Choice] | None) -> dict[str, Any]:
@@ -94,7 +93,7 @@ def convert(setting: Setting, text: str, choices: list[Choice] | None) -> object
             return False
         raise SettingsError("invalid-value", f"{setting.id} is on or off")
     if choices is None:
-        raise SettingsError("no-values", f"the possible values of {setting.id} are unknown")
+        raise _values_unknown(setting)
     for choice in choices:
         if text == choice.id:
             return choice.id
@@ -108,7 +107,7 @@ class SettingsService:
     def __init__(self, channel: str, settings: DriverSettings) -> None:
         self._channel = channel
         self._settings = settings
-        self._path = socket_path(channel)
+        self._path = settings_socket_path(channel)
         self._listener: socket.socket | None = None
         self._watch_id = 0
 
@@ -204,9 +203,7 @@ class SettingsService:
     def _run(self, request: dict[str, Any]) -> dict[str, Any]:
         settings = self._settings.supported()
         if not self._settings.ready:
-            raise SettingsError(
-                "not-attached", f"NVDA is not attached to the {self._channel} channel"
-            )
+            raise self._not_attached()
         if settings is None:
             raise SettingsError("unknown", "the client did not report its driver settings")
         command = request.get("command")
@@ -233,17 +230,18 @@ class SettingsService:
                 )
             choices = self._settings.choices(setting.id)
             if choices is None:
-                raise SettingsError("no-values", f"the possible values of {setting.id} are unknown")
+                raise _values_unknown(setting)
             return {"values": [describe_choice(c) for c in choices]}
         text = request.get("value")
         if not isinstance(text, str):
             raise SettingsError("invalid-request", "set needs a value")
         value = convert(setting, text, self._settings.choices(setting.id))
         if not self._settings.set(setting.id, value):
-            raise SettingsError(
-                "not-attached", f"NVDA is not attached to the {self._channel} channel"
-            )
+            raise self._not_attached()
         return {"setting": self._describe(setting)}
+
+    def _not_attached(self) -> SettingsError:
+        return SettingsError("not-attached", f"NVDA is not attached to the {self._channel} channel")
 
     def _describe(self, setting: Setting) -> dict[str, Any]:
         return describe(

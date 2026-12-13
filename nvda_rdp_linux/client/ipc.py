@@ -21,6 +21,8 @@ from ..common.framing import FrameDecoder, encode_frame
 LOG = logging.getLogger(__name__)
 SOCKET_ENV = "NVDA_RDP_SOCKET"
 SOCKET_NAME = "speech.sock"
+BRAILLE_SOCKET_ENV = "NVDA_RDP_BRAILLE_SOCKET"
+BRAILLE_SOCKET_NAME = "braille.sock"
 SOCKET_DIRECTORIES = ("rdaccess", "nvda-rdp-linux")
 
 

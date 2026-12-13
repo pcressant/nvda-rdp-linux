@@ -5,5 +5,7 @@
   Lines, connection bytes) and its stream decoder;
 * ``speech``: the ``NVDA-SPEECH`` vocabulary and NVDA's prosody commands;
 * ``braille``: the ``NVDA-BRAILLE`` vocabulary, cells and gestures;
-* ``settings``: the JSON encoding of NVDA driver settings.
+* ``settings``: the JSON encoding of NVDA driver settings;
+* ``language``: the user's locale and the language forms of NVDA and Speech
+  Dispatcher.
 """

@@ -25,9 +25,11 @@ from typing import Any
 
 from gi.repository import GLib
 
+from ..common.braille import ATTRIBUTE_NUM_CELLS, ATTRIBUTE_NUM_COLS, ATTRIBUTE_NUM_ROWS
 from ..common.framing import FrameDecoder, encode_frame
 from ..common.rdaccess import (
     ATTRIBUTE_PROTOCOL_VERSION,
+    ATTRIBUTE_TIME_SINCE_INPUT,
     CONNECTION_XOFF,
     CONNECTION_XON,
     LEGACY_COMMAND_ATTRIBUTE,
@@ -44,6 +46,8 @@ from ..common.rdaccess import (
     legacy_protocol_version_frame,
     parse_legacy_attribute,
 )
+from .input_time import InputTime
+from .paths import runtime_path
 
 LOG = logging.getLogger(__name__)
 
@@ -53,19 +57,20 @@ RETRY_SECONDS = 5
 # longer so as not to open a channel every few seconds.
 RETRY_SECONDS_NO_CLIENT = 30
 # Legacy attributes whose value is a little-endian integer.
-LEGACY_INTEGER_ATTRIBUTES = (ATTRIBUTE_PROTOCOL_VERSION, "numCells", "numRows", "numCols")
-
-
-def socket_path(file_name: str) -> str:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    return os.path.join(runtime, SOCKET_DIRECTORY, file_name)
+LEGACY_INTEGER_ATTRIBUTES = (
+    ATTRIBUTE_PROTOCOL_VERSION,
+    ATTRIBUTE_NUM_CELLS,
+    ATTRIBUTE_NUM_ROWS,
+    ATTRIBUTE_NUM_COLS,
+)
 
 
 class Channel:
     """Keeps one RDAccess channel connected and parses what the client sends.
 
     ``on_message`` receives the client's JSON messages, and its legacy
-    attribute requests and values translated to JSON.  ``on_ready_changed``
+    attribute requests and values translated to JSON; the channel answers
+    ``timeSinceInput`` itself.  ``on_ready_changed``
     is called when the client attaches (after the negotiation) or detaches.
     """
 
@@ -79,7 +84,7 @@ class Channel:
     ) -> None:
         self.name = name
         self._driver_type = driver_type
-        self._path = socket_path(file_name)
+        self._path = runtime_path(SOCKET_DIRECTORY, file_name)
         self._on_message = on_message
         self._on_ready_changed = on_ready_changed
         self._sock: socket.socket | None = None
@@ -90,6 +95,7 @@ class Channel:
         self._got_xon = False
         self._json_mode = False
         self.ready = False
+        self._input_time = InputTime()
         # What the attached client reported; cleared when it attaches or detaches.
         self.attributes: dict[str, Any] = {}
         # time.monotonic() of the client's last XON, None while detached.
@@ -150,12 +156,16 @@ class Channel:
             self._sock.close()
             self._sock = None
             LOG.info("%s: channel closed", self.name)
-        got_xon = self._got_xon
-        self.attached_at = None
-        self.attributes.clear()
-        self._set_ready(False)
+        self._forget_client()
         if retry:
-            self._schedule_retry(RETRY_SECONDS if got_xon else RETRY_SECONDS_NO_CLIENT)
+            self._schedule_retry(RETRY_SECONDS if self._got_xon else RETRY_SECONDS_NO_CLIENT)
+
+    def _forget_client(self, attached_at: float | None = None) -> None:
+        """Forget what the client reported: a new attach may be another client."""
+        self.attached_at = attached_at
+        self.attributes.clear()
+        self._json_mode = False
+        self._set_ready(False)
 
     def _set_ready(self, ready: bool) -> None:
         if ready == self.ready:
@@ -225,10 +235,7 @@ class Channel:
                     self._on_xon()
                 else:
                     LOG.info("%s: RDAccess client detached", self.name)
-                    self.attached_at = None
-                    self.attributes.clear()
-                    self._json_mode = False
-                    self._set_ready(False)
+                    self._forget_client()
             elif isinstance(item, LegacyFrame):
                 self._on_legacy(item)
             elif isinstance(item, InvalidBytes):
@@ -239,11 +246,7 @@ class Channel:
     def _on_xon(self) -> None:
         LOG.info("%s: RDAccess client attached", self.name)
         self._got_xon = True
-        self.attached_at = time.monotonic()
-        # A new attach may be another client: forget what the last one reported.
-        self.attributes.clear()
-        self._json_mode = False
-        self._set_ready(False)
+        self._forget_client(attached_at=time.monotonic())
         self._send_payload(legacy_protocol_version_frame(self._driver_type))
 
     def _on_legacy(self, frame: LegacyFrame) -> None:
@@ -257,7 +260,7 @@ class Channel:
         if not value:
             # Legacy attribute request (rdAccess addon/lib/protocol/legacy.py:203-207).
             self._switch_to_json()
-            self._on_message({"type": MESSAGE_ATTRIBUTE_REQUEST, "attribute": name})
+            self._deliver({"type": MESSAGE_ATTRIBUTE_REQUEST, "attribute": name})
             return
         if name in LEGACY_INTEGER_ATTRIBUTES:
             self.attributes[name] = int.from_bytes(value, "little")
@@ -265,7 +268,7 @@ class Channel:
                 if self.attributes[name] >= PROTOCOL_VERSION:
                     self._switch_to_json()
             else:
-                self._on_message(
+                self._deliver(
                     {
                         "type": MESSAGE_ATTRIBUTE_VALUE,
                         "attribute": name,
@@ -288,4 +291,19 @@ class Channel:
         attribute = message.get("attribute")
         if kind == MESSAGE_ATTRIBUTE_VALUE and isinstance(attribute, str):
             self.attributes[attribute] = message.get("value")
+        self._deliver(message)
+
+    def _deliver(self, message: dict[str, Any]) -> None:
+        """Answer ``timeSinceInput``, the same for both channels; hand on the rest."""
+        if (
+            message.get("type") == MESSAGE_ATTRIBUTE_REQUEST
+            and message.get("attribute") == ATTRIBUTE_TIME_SINCE_INPUT
+        ):
+            # The client takes the remote session as focused while this is at most 200 ms.
+            self.send(
+                MESSAGE_ATTRIBUTE_VALUE,
+                attribute=ATTRIBUTE_TIME_SINCE_INPUT,
+                value=self._input_time.since_input(self.attached_at),
+            )
+            return
         self._on_message(message)

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .rdaccess import is_int
+
 DRIVER_TYPE = b"B"
 CHANNEL_NAME = "NVDA-BRAILLE"
 
@@ -45,9 +47,7 @@ def dots_gesture(dots: int, space: bool) -> str:
 
 def parse_cells(value: object) -> list[int] | None:
     """The cells of a ``display`` message, or None when they are invalid."""
-    if not isinstance(value, list) or not all(
-        isinstance(cell, int) and not isinstance(cell, bool) and 0 <= cell <= 255 for cell in value
-    ):
+    if not isinstance(value, list) or not all(is_int(cell) and 0 <= cell <= 255 for cell in value):
         return None
     return value
 

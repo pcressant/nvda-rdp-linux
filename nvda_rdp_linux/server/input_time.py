@@ -37,7 +37,7 @@ class InputTime:
 
     def since_input(self, attached_at: float | None) -> int:
         """The value of ``timeSinceInput`` for a client attached at
-        ``attached_at`` (``time.monotonic()``), or None if not attached."""
+        ``attached_at`` (``time.monotonic()``, None when not attached)."""
         if attached_at is None or time.monotonic() - attached_at < CONNECT_GRACE_SECONDS:
             return 0
         try:

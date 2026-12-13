@@ -24,6 +24,7 @@ entered tty mode and accepts them.
 from __future__ import annotations
 
 import contextlib
+import enum
 import hmac
 import logging
 import os
@@ -63,7 +64,6 @@ P_ACK = _type("A")
 P_ERROR = _type("e")
 P_SYNCHRONIZE = _type("Z")
 P_PARAM_VALUE = _type("PV")
-P_PARAM_REQUEST = _type("PR")
 
 AUTH_KEY = ord("K")  # brlapi_protocol.h, BRLAPI_AUTH_KEY
 
@@ -140,12 +140,18 @@ def parse_write(payload: bytes, display_size: int) -> Write:
     return w
 
 
+class _State(enum.Enum):
+    VERSION = enum.auto()
+    AUTH = enum.auto()
+    READY = enum.auto()
+
+
 @dataclass
 class _Connection:
     sock: socket.socket
     watch_id: int = 0
-    buffer: bytes = b""
-    state: str = "version"  # version, auth, ready
+    buffer: bytearray = field(default_factory=bytearray)
+    state: _State = _State.VERSION
     in_tty: bool = False
     accepted: list[tuple[int, int]] = field(default_factory=list)
     serial: int = 0
@@ -154,17 +160,10 @@ class _Connection:
 class BrlapiServer:
     """Listens on 127.0.0.1:<port> and serves one virtual display."""
 
-    def __init__(
-        self,
-        port: int,
-        key_path: str,
-        on_write: Callable[[Write], None],
-        on_clients_changed: Callable[[int], None] | None = None,
-    ) -> None:
+    def __init__(self, port: int, key_path: str, on_write: Callable[[Write], None]) -> None:
         self._port = port
         self._key_path = key_path
         self._on_write = on_write
-        self._on_clients_changed = on_clients_changed
         self._key = b""
         self._listener: socket.socket | None = None
         self._listen_id = 0
@@ -227,7 +226,7 @@ class BrlapiServer:
         try:
             sock, _addr = self._listener.accept()
         except BlockingIOError:
-            return True
+            return GLib.SOURCE_CONTINUE
         sock.setblocking(False)
         conn = _Connection(sock)
         conn.watch_id = GLib.io_add_watch(
@@ -240,7 +239,7 @@ class BrlapiServer:
         self._connections.append(conn)
         self._send(conn, P_VERSION, struct.pack("!I", PROTOCOL_VERSION))
         LOG.info("BrlAPI client connected")
-        return True
+        return GLib.SOURCE_CONTINUE
 
     def _close(self, conn: _Connection) -> None:
         if conn.watch_id:
@@ -251,8 +250,6 @@ class BrlapiServer:
         if conn in self._connections:
             self._connections.remove(conn)
             LOG.info("BrlAPI client disconnected")
-            if self._on_clients_changed is not None:
-                self._on_clients_changed(len(self._connections))
 
     def _send(self, conn: _Connection, packet_type: int, payload: bytes = b"") -> None:
         try:
@@ -263,7 +260,16 @@ class BrlapiServer:
             LOG.warning("send failed: %s", error)
             GLib.idle_add(self._close_later, conn)
 
+    def _send_error(self, conn: _Connection, code: int) -> None:
+        self._send(conn, P_ERROR, struct.pack("!I", code))
+
     def _close_later(self, conn: _Connection) -> bool:
+        self._close(conn)
+        return GLib.SOURCE_REMOVE
+
+    def _close_from_watch(self, conn: _Connection) -> bool:
+        """Close ``conn`` from its own watch, which GLib then removes."""
+        conn.watch_id = 0
         self._close(conn)
         return GLib.SOURCE_REMOVE
 
@@ -271,49 +277,44 @@ class BrlapiServer:
         try:
             data = conn.sock.recv(65536)
         except BlockingIOError:
-            return True
+            return GLib.SOURCE_CONTINUE
         except OSError:
             data = b""
         if not data:
-            conn.watch_id = 0
-            self._close(conn)
-            return False
-        conn.buffer += data
+            return self._close_from_watch(conn)
+        conn.buffer.extend(data)
         while len(conn.buffer) >= HEADER.size:
             size, packet_type = HEADER.unpack_from(conn.buffer)
             if size > MAX_PACKET_SIZE:
                 LOG.warning("packet too large (%d), closing", size)
-                conn.watch_id = 0
-                self._close(conn)
-                return False
-            if len(conn.buffer) < HEADER.size + size:
+                return self._close_from_watch(conn)
+            end = HEADER.size + size
+            if len(conn.buffer) < end:
                 break
-            payload = conn.buffer[HEADER.size : HEADER.size + size]
-            conn.buffer = conn.buffer[HEADER.size + size :]
+            payload = bytes(conn.buffer[HEADER.size : end])
+            del conn.buffer[:end]
             if not self._handle(conn, packet_type, payload):
-                conn.watch_id = 0
-                self._close(conn)
-                return False
-        return True
+                return self._close_from_watch(conn)
+        return GLib.SOURCE_CONTINUE
 
     # Packets
 
     def _handle(self, conn: _Connection, packet_type: int, payload: bytes) -> bool:
         """Returns False to close the connection."""
 
-        if conn.state == "version":
+        if conn.state is _State.VERSION:
             if (
                 packet_type != P_VERSION
                 or len(payload) < 4
-                or struct.unpack("!I", payload[:4])[0] < 8
+                or struct.unpack("!I", payload[:4])[0] < PROTOCOL_VERSION
             ):
-                self._send(conn, P_ERROR, struct.pack("!I", ERROR_INVALID_PACKET))
+                self._send_error(conn, ERROR_INVALID_PACKET)
                 return False
-            conn.state = "auth"
+            conn.state = _State.AUTH
             self._send(conn, P_AUTH, struct.pack("!I", AUTH_KEY))
             return True
 
-        if conn.state == "auth":
+        if conn.state is _State.AUTH:
             ok = (
                 packet_type == P_AUTH
                 and len(payload) >= 4
@@ -322,9 +323,9 @@ class BrlapiServer:
             )
             if not ok:
                 LOG.warning("authorization refused")
-                self._send(conn, P_ERROR, struct.pack("!I", ERROR_AUTHENTICATION))
+                self._send_error(conn, ERROR_AUTHENTICATION)
                 return False
-            conn.state = "ready"
+            conn.state = _State.READY
             self._send(conn, P_ACK)
             return True
 
@@ -332,11 +333,8 @@ class BrlapiServer:
             self._send(conn, P_GETDISPLAYSIZE, struct.pack("!II", self.display_size, 1))
         elif packet_type == P_ENTERTTYMODE:
             conn.in_tty = True
-            self._serial += 1
-            conn.serial = self._serial
+            self._bring_forward(conn)
             self._send(conn, P_ACK)
-            if self._on_clients_changed is not None:
-                self._on_clients_changed(len(self._connections))
         elif packet_type == P_LEAVETTYMODE:
             conn.in_tty = False
             conn.accepted = []
@@ -355,15 +353,14 @@ class BrlapiServer:
             self._send(conn, P_ACK)
         elif packet_type == P_WRITE:
             if not conn.in_tty:
-                self._send(conn, P_ERROR, struct.pack("!I", ERROR_ILLEGAL_INSTRUCTION))
+                self._send_error(conn, ERROR_ILLEGAL_INSTRUCTION)
             else:
                 try:
                     write = parse_write(payload, self.display_size)
                 except (struct.error, IndexError):
-                    self._send(conn, P_ERROR, struct.pack("!I", ERROR_INVALID_PACKET))
+                    self._send_error(conn, ERROR_INVALID_PACKET)
                     return True
-                self._serial += 1
-                conn.serial = self._serial
+                self._bring_forward(conn)
                 self._on_write(write)
         elif packet_type == P_PARAM_VALUE:
             # Setting a parameter (Orca sets its client priority): accepted, ignored.
@@ -376,8 +373,13 @@ class BrlapiServer:
             self._send(conn, P_GETMODELID, MODEL_ID + b"\0")
         else:
             LOG.debug("unsupported packet type %#x", packet_type)
-            self._send(conn, P_ERROR, struct.pack("!I", ERROR_UNKNOWN_INSTRUCTION))
+            self._send_error(conn, ERROR_UNKNOWN_INSTRUCTION)
         return True
+
+    def _bring_forward(self, conn: _Connection) -> None:
+        """``conn`` becomes the last client that wrote or entered tty mode."""
+        self._serial += 1
+        conn.serial = self._serial
 
     @staticmethod
     def _update_ranges(conn: _Connection, ranges: list[tuple[int, int]], accept: bool) -> None:

@@ -100,15 +100,9 @@ def build(repository: Path, log: distro_vm.Log) -> None:
                 f"dpkg-deb --contents {BUILD}/{DEBIAN.package_glob(package)}"
                 " | awk '{print $6, $7, $8}' | grep -v '/$'"
             )
-        dist.mkdir(parents=True, exist_ok=True)
-        for old in dist.glob("*.deb"):
-            old.unlink()
-        vm.get_files("build/*.deb", dist)
-    names = sorted(path.name for path in dist.glob("*.deb"))
-    missing = [p for p in PACKAGES if not any(n.startswith(f"{p}_") for n in names)]
-    if missing:
-        raise RuntimeError(f"packages not built: {missing}")
-    log.line(f"built into {dist}: {' '.join(names)}")
+        distro_vm.fetch_packages(
+            vm, "build/*.deb", dist, {p: DEBIAN.package_glob(p) for p in PACKAGES}
+        )
 
 
 if __name__ == "__main__":

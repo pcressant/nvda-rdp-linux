@@ -34,9 +34,11 @@ from ..common.rdaccess import (
     ATTRIBUTE_SUPPORTED_SETTINGS,
     MESSAGE_ATTRIBUTE_REQUEST,
     MESSAGE_ATTRIBUTE_VALUE,
+    is_int,
 )
 from ..common.settings import (
     available_values_attribute,
+    is_available_values_attribute,
     setting_attribute,
     setting_id_from_attribute,
 )
@@ -76,7 +78,7 @@ class Choice:
 
 
 def _int(value: object, default: int) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) else default
+    return value if is_int(value) else default
 
 
 def parse_supported_settings(value: object) -> list[Setting] | None:
@@ -193,8 +195,8 @@ class DriverSettings:
             )
             self._request_values(settings or [])
             self._on_changed()
-        elif setting_id_from_attribute(attribute) is not None or (
-            attribute.startswith("available") and attribute.endswith("s")
+        elif setting_id_from_attribute(attribute) is not None or is_available_values_attribute(
+            attribute
         ):
             self._on_changed()
         if not self._pending:

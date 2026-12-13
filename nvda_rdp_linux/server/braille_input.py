@@ -41,11 +41,12 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from typing import Any, Protocol, TypeGuard
+from typing import Any, Protocol
 
 import louis
 
 from ..common.braille import dots_gesture, normalize_gesture
+from ..common.rdaccess import is_int
 
 LOG = logging.getLogger(__name__)
 
@@ -121,6 +122,15 @@ KEY_NAMES = {
     **{f"f{n}": 0xFFBE + n - 1 for n in range(1, 25)},
 }
 MODIFIERS = {"shift", "control", "alt", "windows"}
+
+
+def back_translate(table: str, cells: list[int]) -> str:
+    """The text of ``cells`` with liblouis, without the dots it cannot translate.
+
+    liblouis writes those as a backslash, the dots and a slash.
+    """
+    dots = "".join(chr(0x8000 | cell) for cell in cells)
+    return _UNTRANSLATED.sub("", louis.backTranslateString([table], dots, mode=louis.dotsIO))
 
 
 def char_keysym(char: str) -> int:
@@ -210,7 +220,7 @@ class BrailleInput:
             routing_index = message.get("routingIndex")
             index_suffix = (
                 str(routing_index + 1)
-                if "+" not in gesture_id and _is_index(routing_index)
+                if "+" not in gesture_id and is_int(routing_index) and routing_index >= 0
                 else None
             )
             for prefix in sources:
@@ -218,7 +228,7 @@ class BrailleInput:
                     identifiers.append(f"{prefix}{gesture_id}{index_suffix}")
                 identifiers.append(f"{prefix}{gesture_id}")
         dots = message.get("dots")
-        if isinstance(dots, int) and not isinstance(dots, bool):
+        if is_int(dots):
             space = bool(message.get("space"))
             if space and dots:
                 identifiers += [dots_gesture(dots, True), GENERIC_SPACE_DOTS]
@@ -261,7 +271,7 @@ class BrailleInput:
         self.flush()
 
         routing_index = message.get("routingIndex")
-        if script == "braille_routeTo" and isinstance(routing_index, int):
+        if script == "braille_routeTo" and is_int(routing_index):
             self._send_orca_command(KEY_CMD_ROUTE, routing_index)
         elif script in NAVIGATION_COMMANDS:
             self._send_orca_command(NAVIGATION_COMMANDS[script], 0)
@@ -315,13 +325,10 @@ class BrailleInput:
         """Type the waiting cells, back-translated as one word."""
         if not self._pending:
             return
-        cells = "".join(chr(0x8000 | dots) for dots in self._pending)
-        self._pending = []
+        cells, self._pending = self._pending, []
         self._on_pending_changed()
-        text = louis.backTranslateString([self._pending_table], cells, mode=louis.dotsIO)
+        text = back_translate(self._pending_table, cells)
         LOG.debug("contracted word: %r", text)
-        # liblouis writes dots it cannot translate as a backslash, the dots and a slash.
-        text = _UNTRANSLATED.sub("", text)
         for char in text:
             self.injector.press([char_keysym(char)])
 
@@ -329,9 +336,7 @@ class BrailleInput:
         """One cell with the held modifiers, as one key (NVDA's emulateKey)."""
         modifiers = sorted(self._modifiers)
         self._modifiers.clear()
-        text = louis.backTranslateString(
-            [self._input_table()], chr(0x8000 | dots), mode=louis.dotsIO
-        )
+        text = back_translate(self._input_table(), [dots])
         if len(text) != 1:
             LOG.info("dots %#x with %s: no single key", dots, "+".join(modifiers))
             return
@@ -341,15 +346,9 @@ class BrailleInput:
         if dots == 0:
             self.injector.press([KEY_NAMES["space"]])
             return
-        text = louis.backTranslateString(
-            [self._input_table()], chr(0x8000 | dots), mode=louis.dotsIO
-        )
-        if not text or text.startswith("\\"):
+        text = back_translate(self._input_table(), [dots])
+        if not text:
             LOG.debug("no character for dots %#x", dots)
             return
         for char in text:
             self.injector.press([char_keysym(char)])
-
-
-def _is_index(value: object) -> TypeGuard[int]:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0

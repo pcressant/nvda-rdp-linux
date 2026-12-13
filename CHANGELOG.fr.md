@@ -30,6 +30,19 @@ est la traduction de [CHANGELOG.md](CHANGELOG.md), qui fait référence.
 - Client : il écoute dans `$XDG_RUNTIME_DIR/rdaccess/` en plus de
   `$XDG_RUNTIME_DIR/nvda-rdp-linux/` ; `NVDA_RDP_SOCKET` et
   `NVDA_RDP_BRAILLE_SOCKET` remplacent les deux.
+- Serveur : la table braille informatique et la langue du module de parole sans
+  NVDA suivent la locale comme le client (`LC_ALL`, puis `LC_MESSAGES`, puis
+  `LANG`), au lieu de `LANG` seul.
+- `nvda-rdp-client` : `--cells` et `--rows` sont vérifiés au démarrage du
+  client.
+
+### Corrigé
+
+- Serveur : une touche braille qui tape une barre oblique inversée en braille
+  informatique la tape, au lieu de l'ignorer.
+- Serveur : la connexion au Speech Dispatcher de la session, utilisée quand
+  NVDA n'est pas attaché, est fermée quand elle échoue au lieu de rester
+  ouverte.
 
 ### Retiré
 

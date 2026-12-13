@@ -14,6 +14,7 @@ import argparse
 import contextlib
 import functools
 import logging
+import shlex
 import signal
 import threading
 from collections.abc import Callable
@@ -21,7 +22,12 @@ from pathlib import Path
 
 from . import __version__
 from .client.audio import DEFAULT_PLAYER, AudioOutput, default_waves_dir
-from .client.braille import BrailleProtocolSession
+from .client.braille import (
+    DEFAULT_NUM_CELLS,
+    DEFAULT_NUM_ROWS,
+    BrailleProtocolSession,
+    check_dimensions,
+)
 from .client.brltty import (
     BRLTTY_GESTURE_MAP,
     DEFAULT_FOCUS_APPLICATIONS,
@@ -30,13 +36,25 @@ from .client.brltty import (
     ReconnectingBrailleDisplay,
 )
 from .client.capslock import CapsLockSync, default_backend
-from .client.ipc import UnixFrameServer, default_socket_paths, receive_frames, send_frame
-from .client.language import system_language
+from .client.ipc import (
+    BRAILLE_SOCKET_ENV,
+    BRAILLE_SOCKET_NAME,
+    UnixFrameServer,
+    default_socket_paths,
+    receive_frames,
+    send_frame,
+)
 from .client.notify import MODES, ConnectionNotifier
 from .client.protocol import ProtocolSession
 from .client.session import RdAccessSession
-from .client.speech import LocalSpeechSilencer, SpeechDispatcherOutput
+from .client.speech import (
+    DEFAULT_ORCA_RATE,
+    DEFAULT_OUTPUT_MODULE,
+    LocalSpeechSilencer,
+    SpeechDispatcherOutput,
+)
 from .common.braille import BrailleGesture
+from .common.language import system_language
 
 LOG = logging.getLogger(__name__)
 
@@ -65,8 +83,8 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
     speech = parser.add_argument_group("speech")
     speech.add_argument("--no-speech", action="store_true", help="do not handle NVDA-SPEECH")
-    speech.add_argument("--rate", type=int, default=75, metavar="ORCA_RATE")
-    speech.add_argument("--output-module", default="espeak-ng")
+    speech.add_argument("--rate", type=int, default=DEFAULT_ORCA_RATE, metavar="ORCA_RATE")
+    speech.add_argument("--output-module", default=DEFAULT_OUTPUT_MODULE)
     speech.add_argument(
         "--pitch-change",
         type=int,
@@ -103,13 +121,20 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="only log braille cells; do not use BrlAPI",
     )
-    braille.add_argument("--cells", type=int, default=40, help="size until BrlAPI answers")
-    braille.add_argument("--rows", type=int, default=1)
+    braille.add_argument(
+        "--cells", type=int, default=DEFAULT_NUM_CELLS, help="size until BrlAPI answers"
+    )
+    braille.add_argument("--rows", type=int, default=DEFAULT_NUM_ROWS)
     braille.add_argument("--brlapi-priority", type=int, default=PRIORITY_REMOTE_ACTIVE)
     braille.add_argument(
         "--no-braille-input",
         action="store_true",
         help="do not forward braille display keys to the remote NVDA",
+    )
+    braille.add_argument(
+        "--sync-caps-lock",
+        action="store_true",
+        help="align the local Caps Lock with the remote NVDA when the RDP client loses focus",
     )
     parser.add_argument(
         "--focus-application",
@@ -117,15 +142,52 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         help="window or application name of the RDP client; repeatable "
         f"(default: {', '.join(DEFAULT_FOCUS_APPLICATIONS)})",
     )
-    braille.add_argument(
-        "--sync-caps-lock",
-        action="store_true",
-        help="align the local Caps Lock with the remote NVDA when the RDP client loses focus",
-    )
     args = parser.parse_args(argv)
     if args.no_speech and args.no_braille:
         parser.error("--no-speech and --no-braille leave nothing to do")
+    try:
+        check_dimensions(args.cells, args.rows)
+    except ValueError as error:
+        parser.error(f"--cells and --rows: {error}")
     return args
+
+
+class _CurrentSession[T: RdAccessSession]:
+    """The session of a channel's current plugin connection, if any.
+
+    Set from the channel's thread, read from the focus and BrlAPI threads.
+    """
+
+    def __init__(self, kind: type[T]) -> None:
+        self._kind = kind
+        self.session: T | None = None
+
+    def set(self, session: RdAccessSession | None) -> None:
+        self.session = session if isinstance(session, self._kind) else None
+
+
+class _RemoteSpeech(_CurrentSession[ProtocolSession]):
+    """The speech session, muted while the RDP client is in the background.
+
+    Unknown focus (no AT-SPI event yet, or no AT-SPI) leaves the speech on.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(ProtocolSession)
+        self._muted = False
+
+    def set(self, session: RdAccessSession | None) -> None:
+        super().set(session)
+        # Called before the session connects: a session opened while the RDP
+        # client is in the background starts muted.
+        if self.session is not None:
+            self.session.set_muted(self._muted)
+
+    def set_muted(self, muted: bool) -> None:
+        self._muted = muted
+        session = self.session
+        if session is not None:
+            session.set_muted(muted)
 
 
 def serve(
@@ -172,7 +234,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     signal.signal(signal.SIGTERM, _stop)
 
-    audio = AudioOutput(waves_dir=args.nvda_waves_dir, player=args.audio_player.split())
+    audio = AudioOutput(waves_dir=args.nvda_waves_dir, player=shlex.split(args.audio_player))
     speech_output = None
     if not args.no_speech:
         try:
@@ -193,53 +255,13 @@ def main(argv: list[str] | None = None) -> None:
         on_caps_lock = caps_lock.set_remote_state if caps_lock is not None else None
 
         threads: list[threading.Thread] = []
-        speech_holder: list[ProtocolSession | None] = [None]
-        stop_speech_on_blur = speech_output is not None and not args.keep_speech_on_blur
-        # Set once AT-SPI reports that the RDP client lost the focus, cleared
-        # when it gets it back.  Unknown focus (no event yet, or no AT-SPI)
-        # leaves the speech on.
-        speech_muted = [False]
-
-        def on_speech_session(session: RdAccessSession | None) -> None:
-            speech_session = session if isinstance(session, ProtocolSession) else None
-            speech_holder[0] = speech_session
-            # Called before the session connects: a session opened while the
-            # RDP client is in the background starts muted.
-            if speech_session is not None:
-                speech_session.set_muted(speech_muted[0])
-
+        remote_speech = _RemoteSpeech()
         if speech_output is not None:
             stack.callback(speech_output.close)
-            speech_server = stack.enter_context(UnixFrameServer(*default_socket_paths()))
             threads.append(
-                threading.Thread(
-                    target=serve,
-                    args=(
-                        speech_server,
-                        lambda send: ProtocolSession(
-                            speech_output,
-                            send=send,
-                            language=args.language,
-                            audio=audio,
-                            pitch_change=args.pitch_change,
-                            enable_pause=args.enable_pause,
-                            settings_management=args.settings_management,
-                            request_versions=True,
-                            on_caps_lock_toggle=on_caps_lock,
-                        ),
-                        ConnectionNotifier(
-                            args.notify,
-                            kind="speech",
-                            language=args.language,
-                            speak=speak,
-                            audio=audio,
-                        ),
-                        on_speech_session,
-                    ),
-                    name="speech",
-                    daemon=True,
-                )
+                _speech_channel(args, stack, speech_output, audio, on_caps_lock, remote_speech)
             )
+        stop_speech_on_blur = speech_output is not None and not args.keep_speech_on_blur
 
         display = None
         if not args.no_braille:
@@ -250,17 +272,17 @@ def main(argv: list[str] | None = None) -> None:
                     fallback_rows=args.rows,
                 )
                 stack.callback(display.close)
-            thread, current = _braille_channel(args, stack, display, speak, audio, on_caps_lock)
+            thread, braille = _braille_channel(args, stack, display, speak, audio, on_caps_lock)
             threads.append(thread)
             if display is not None:
 
                 def forward_gesture(gesture: BrailleGesture) -> None:
-                    session = current()
+                    session = braille.session
                     if session is not None:
                         session.send_gesture(gesture)
 
                 def push_dimensions() -> None:
-                    session = current()
+                    session = braille.session
                     if session is not None:
                         session.push_dimensions()
 
@@ -291,10 +313,7 @@ def main(argv: list[str] | None = None) -> None:
                 if silencer is not None:
                     silencer.focus_changed(active)
                 if stop_speech_on_blur:
-                    speech_muted[0] = not active
-                    speech_session = speech_holder[0]
-                    if speech_session is not None:
-                        speech_session.set_muted(not active)
+                    remote_speech.set_muted(not active)
 
             focus_tracker = AtSpiFocusTracker(
                 on_focus_changed,
@@ -316,6 +335,44 @@ def main(argv: list[str] | None = None) -> None:
             LOG.info("stopping on keyboard interrupt")
 
 
+def _speech_channel(
+    args: argparse.Namespace,
+    stack: contextlib.ExitStack,
+    speech_output: SpeechDispatcherOutput,
+    audio: AudioOutput,
+    on_caps_lock: Callable[[bool], None] | None,
+    remote_speech: _RemoteSpeech,
+) -> threading.Thread:
+    server = stack.enter_context(UnixFrameServer(*default_socket_paths()))
+
+    def make_session(send: Callable[[bytes], None]) -> ProtocolSession:
+        return ProtocolSession(
+            speech_output,
+            send=send,
+            language=args.language,
+            audio=audio,
+            pitch_change=args.pitch_change,
+            enable_pause=args.enable_pause,
+            settings_management=args.settings_management,
+            request_versions=True,
+            on_caps_lock_toggle=on_caps_lock,
+        )
+
+    notifier = ConnectionNotifier(
+        args.notify,
+        kind="speech",
+        language=args.language,
+        speak=speech_output.speak,
+        audio=audio,
+    )
+    return threading.Thread(
+        target=serve,
+        args=(server, make_session, notifier, remote_speech.set),
+        name="speech",
+        daemon=True,
+    )
+
+
 def _braille_channel(
     args: argparse.Namespace,
     stack: contextlib.ExitStack,
@@ -323,11 +380,11 @@ def _braille_channel(
     speak: Callable[[str], None] | None,
     audio: AudioOutput,
     on_caps_lock: Callable[[bool], None] | None,
-) -> tuple[threading.Thread, Callable[[], BrailleProtocolSession | None]]:
-    socket_paths = default_socket_paths(environment="NVDA_RDP_BRAILLE_SOCKET", name="braille.sock")
+) -> tuple[threading.Thread, _CurrentSession[BrailleProtocolSession]]:
+    socket_paths = default_socket_paths(environment=BRAILLE_SOCKET_ENV, name=BRAILLE_SOCKET_NAME)
     server = stack.enter_context(UnixFrameServer(*socket_paths))
     braille_input = display is not None and not args.no_braille_input
-    holder: list[BrailleProtocolSession | None] = [None]
+    current = _CurrentSession(BrailleProtocolSession)
 
     def make_session(send: Callable[[bytes], None]) -> BrailleProtocolSession:
         return BrailleProtocolSession(
@@ -339,9 +396,6 @@ def _braille_channel(
             request_versions=True,
             on_caps_lock_toggle=on_caps_lock,
         )
-
-    def on_session(session: RdAccessSession | None) -> None:
-        holder[0] = session  # type: ignore[assignment]
 
     # Braille connection notifications only make sense with a braille display.
     def speak_if_display(text: str) -> None:
@@ -357,8 +411,8 @@ def _braille_channel(
     )
     thread = threading.Thread(
         target=serve,
-        args=(server, make_session, notifier, on_session),
+        args=(server, make_session, notifier, current.set),
         name="braille",
         daemon=True,
     )
-    return thread, lambda: holder[0]
+    return thread, current

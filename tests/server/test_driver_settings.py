@@ -153,6 +153,9 @@ def test_voice_names_are_unique() -> None:
 
 def test_speech_dispatcher_language(monkeypatch: pytest.MonkeyPatch) -> None:
     assert speechd_language("fr_FR") == "fr-FR"
+    # LC_ALL and LC_MESSAGES take precedence over LANG.
+    monkeypatch.delenv("LC_ALL", raising=False)
+    monkeypatch.delenv("LC_MESSAGES", raising=False)
     monkeypatch.setenv("LANG", "de_DE.UTF-8")
     assert speechd_language(None) == "de"
 

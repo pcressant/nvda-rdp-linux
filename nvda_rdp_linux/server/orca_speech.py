@@ -1,14 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # From draft-nvda-orca-rdp faae513, experiment 13 (rdaccess_speechd/orca_speech.py).
-# Orca's default voice settings, read through Orca's public D-Bus service (the
-# Remote Controller), not its Python internals.
-# Interface read in orca@7f241c6 (also present in the VM's orca a0ebd32):
-# every Extension, SpeechManager included, is published as
-# /org/gnome/Orca1/Service/<class name>, interface org.gnome.Orca1.<class name>
-# (src/orca/extension.py:280-285, dbus_service.py:385, 1104); getters become
-# properties named without get_ (dbus_service.py:292-297). SpeechManager:
-# Rate, Pitch, Volume (speech_manager.py:1110-1114, 1245, 1437). No code
-# copied.
+# Orca's default voice settings, read through Orca's public D-Bus service
+# (orca_dbus). SpeechManager: Rate, Pitch, Volume (orca@7f241c6:
+# speech_manager.py:1110-1114, 1245, 1437). No code copied.
 
 """The baseline of per-utterance prosody (prosody.py): Orca's default voice
 when NVDA attaches. The calls are asynchronous, so that the module never
@@ -22,19 +16,19 @@ from typing import Any
 
 from gi.repository import Gio, GLib
 
+from .orca_dbus import BUS_NAME, read_properties
 from .prosody import orca_to_speechd
 
 LOG = logging.getLogger(__name__)
 
-BUS_NAME = "org.gnome.Orca1.Service"
-OBJECT_PATH = "/org/gnome/Orca1/Service/SpeechManager"
-INTERFACE = "org.gnome.Orca1.SpeechManager"
+EXTENSION = "SpeechManager"
+BASELINE_PROPERTIES = ("Rate", "Pitch", "Volume")
 
 
 class OrcaSpeech:
     def __init__(self) -> None:
+        # The session bus while Orca is on it.
         self._bus: Gio.DBusConnection | None = None
-        self._present = False
 
     def start(self) -> None:
         Gio.bus_watch_name(
@@ -47,15 +41,13 @@ class OrcaSpeech:
 
     def _on_appeared(self, connection: Gio.DBusConnection, _name: str, _owner: str) -> None:
         self._bus = connection
-        self._present = True
         LOG.debug("Orca on the session bus")
 
-    def _on_vanished(self, connection: Gio.DBusConnection | None, _name: str) -> None:
-        self._bus = connection
-        self._present = False
+    def _on_vanished(self, _connection: Gio.DBusConnection | None, _name: str) -> None:
+        self._bus = None
 
     def _get(self, name: str, callback: Callable[[Any], None]) -> None:
-        if self._bus is None or not self._present:
+        if self._bus is None:
             callback(None)
             return
 
@@ -67,18 +59,7 @@ class OrcaSpeech:
                 value = None
             callback(value)
 
-        self._bus.call(
-            BUS_NAME,
-            OBJECT_PATH,
-            "org.freedesktop.DBus.Properties",
-            "Get",
-            GLib.Variant("(ss)", (INTERFACE, name)),
-            GLib.VariantType("(v)"),
-            Gio.DBusCallFlags.NONE,
-            2000,
-            None,
-            done,
-        )
+        read_properties(self._bus, EXTENSION, done, name)
 
     def baseline(self, callback: Callable[[dict[str, int] | None], None]) -> None:
         """Calls back with Orca's default rate, pitch and volume on Speech
@@ -89,13 +70,14 @@ class OrcaSpeech:
         def got(name: str) -> Callable[[Any], None]:
             def store(value: Any) -> None:
                 values[name] = value
-                if len(values) == 3:
-                    if None in values.values():
-                        callback(None)
-                    else:
-                        callback(orca_to_speechd(values["Rate"], values["Pitch"], values["Volume"]))
+                if len(values) < len(BASELINE_PROPERTIES):
+                    return
+                if None in values.values():
+                    callback(None)
+                else:
+                    callback(orca_to_speechd(values["Rate"], values["Pitch"], values["Volume"]))
 
             return store
 
-        for name in ("Rate", "Pitch", "Volume"):
+        for name in BASELINE_PROPERTIES:
             self._get(name, got(name))

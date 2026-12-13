@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 
 from .glib_loop import configure_logging, quit_on_signals
+from .paths import runtime_path
 from .speechd_module import Module
 
 LOG_LEVEL_ENV = "NVDA_RDP_LOG_LEVEL"
@@ -20,11 +21,10 @@ LOG_FILE = "nvda-rdp-speechd-module.log"
 
 
 def main() -> None:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     configure_logging(
         "nvda-rdp-speechd",
         os.environ.get(LOG_LEVEL_ENV, "INFO"),
-        filename=os.path.join(runtime, LOG_FILE),
+        filename=runtime_path(LOG_FILE),
     )
     module = Module()
     quit_on_signals(module.loop)

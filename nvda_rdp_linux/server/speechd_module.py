@@ -72,8 +72,8 @@ from typing import Any
 import speechd
 from gi.repository import GLib
 
+from ..common.language import nvda_language, speechd_language, system_language
 from ..common.rdaccess import (
-    ATTRIBUTE_TIME_SINCE_INPUT,
     MESSAGE_ATTRIBUTE_REQUEST,
     MESSAGE_ATTRIBUTE_VALUE,
 )
@@ -94,9 +94,8 @@ from ..common.speech import (
 )
 from .channel import Channel
 from .driver_settings import Choice, DriverSettings
-from .input_time import InputTime
 from .orca_speech import OrcaSpeech
-from .prosody import NEUTRAL, nvda_language, prosody_commands, reset_commands
+from .prosody import NEUTRAL, prosody_commands, reset_commands
 from .settings_service import SettingsService
 
 LOG = logging.getLogger(__name__)
@@ -209,13 +208,6 @@ def parse_ssml(text: str) -> list[tuple[str, Any]]:
     return items
 
 
-def speechd_language(language: str | None) -> str:
-    """NVDA's ``fr_FR`` as Speech Dispatcher's ``fr-FR``; the locale's language without one."""
-    if not language:
-        return (os.environ.get("LANG") or "en").split("_")[0].split(".")[0]
-    return language.replace("_", "-")
-
-
 def voice_names(choices: list[Choice]) -> dict[str, Choice]:
     """NVDA's voices by the name Speech Dispatcher and Orca show: unique, on one field."""
     names: dict[str, Choice] = {}
@@ -275,7 +267,6 @@ class Module:
         self._local: Any = None
         self._base = dict(NEUTRAL)
         self.orca = OrcaSpeech()
-        self._input_time = InputTime()
         self.driver_settings = DriverSettings(self.channel)
         self._settings_service = SettingsService("speech", self.driver_settings)
         self._voice_name: str | None = None
@@ -297,8 +288,7 @@ class Module:
         finally:
             self._settings_service.stop()
             self.channel.stop()
-            if self._local is not None:
-                self._local.close()
+            self._close_local()
 
     @property
     def loop(self) -> GLib.MainLoop:
@@ -307,6 +297,11 @@ class Module:
     def _out(self, text: str) -> None:
         sys.stdout.write(text + "\n")
         sys.stdout.flush()
+
+    def _begin_end(self) -> None:
+        """Report a message that is over at once (not spoken, or a sound)."""
+        self._out("701 BEGIN")
+        self._out("702 END")
 
     # Commands from Speech Dispatcher
 
@@ -417,15 +412,20 @@ class Module:
 
     # Per-utterance prosody and language
 
+    def _supported_commands(self) -> set[str] | None:
+        """The speech commands NVDA reported supporting; None while unknown."""
+        supported = self.channel.attributes.get(ATTRIBUTE_SUPPORTED_COMMANDS)
+        return set(supported) if isinstance(supported, list) else None
+
     def _prosody(self) -> tuple[list[list[object]], list[list[object]]]:
         if not self._prosody_enabled:
             return [], []
         language = self.channel.attributes.get(ATTRIBUTE_LANGUAGE)
         if not isinstance(language, str) or not language:
-            language = (os.environ.get("LANG") or "").split(".")[0] or None
-        supported = self.channel.attributes.get(ATTRIBUTE_SUPPORTED_COMMANDS)
-        supported_set = set(supported) if isinstance(supported, list) else None
-        commands = prosody_commands(self._settings, self._base, language, supported_set)
+            language = system_language()
+        commands = prosody_commands(
+            self._settings, self._base, language, self._supported_commands()
+        )
         if commands:
             LOG.debug("prosody %s", commands)
         return commands, reset_commands(commands)
@@ -447,8 +447,7 @@ class Module:
             message_type, fields = sound_icon(text)
             LOG.debug("sound icon %r: %s %s", text, message_type, fields)
             self.channel.send(message_type, **fields)
-            self._out("701 BEGIN")
-            self._out("702 END")
+            self._begin_end()
             return
         if self.channel.ready:
             self._speak_nvda(kind, text)
@@ -465,8 +464,7 @@ class Module:
         before, after = self._prosody()
         sequence: list[object] = [_index(message.begin), *before]
         items = parse_ssml(text) if kind == "SPEAK" else [("text", text)]
-        supported = self.channel.attributes.get(ATTRIBUTE_SUPPORTED_COMMANDS)
-        supported = set(supported) if isinstance(supported, list) else set()
+        supported = self._supported_commands() or set()
         # Back from an inner language: the message's, else NVDA's default.
         message_language = next(
             (command for command in before if command[0] == COMMAND_LANG_CHANGE),
@@ -504,12 +502,11 @@ class Module:
         self._current = message
         if not self.channel.send(MESSAGE_SPEAK, sequence=sequence):
             self._current = None
-            self._out("701 BEGIN")
-            self._out("702 END")
+            self._begin_end()
             return
         GLib.timeout_add(_BEGIN_TIMEOUT_MS, self._check_begin, message)
 
-    def _capital_icon(self, kind: str, items: list[tuple[str, str]]) -> bool:
+    def _capital_icon(self, kind: str, items: list[tuple[str, Any]]) -> bool:
         """A capital letter alone, with Orca's capitalization style "icon"."""
         if kind not in ("SPEAK", "CHAR") or self._settings.get("cap_let_recogn") != "icon":
             return False
@@ -524,23 +521,11 @@ class Module:
                 _BEGIN_TIMEOUT_MS,
             )
             self._current = None
-            self._out("701 BEGIN")
-            self._out("702 END")
+            self._begin_end()
         return GLib.SOURCE_REMOVE
 
     def _on_channel_message(self, message: dict[str, Any]) -> None:
         kind = message.get("type")
-        if (
-            kind == MESSAGE_ATTRIBUTE_REQUEST
-            and message.get("attribute") == ATTRIBUTE_TIME_SINCE_INPUT
-        ):
-            # The client takes the remote session as focused while this is at most 200 ms.
-            self.channel.send(
-                MESSAGE_ATTRIBUTE_VALUE,
-                attribute=ATTRIBUTE_TIME_SINCE_INPUT,
-                value=self._input_time.since_input(self.channel.attached_at),
-            )
-            return
         if kind == MESSAGE_ATTRIBUTE_VALUE:
             self.driver_settings.on_attribute_value(message.get("attribute"))
             return
@@ -581,8 +566,6 @@ class Module:
 
     def _on_ready(self, ready: bool) -> None:
         self.driver_settings.on_ready(ready)
-        if not ready:
-            self._voice_name = None
         if ready:
             # NVDA's synthesizer language and the commands it supports
             # (rdAccess@19f5c53: addon/globalPlugins/rdAccess/handlers/
@@ -590,7 +573,9 @@ class Module:
             for attribute in (ATTRIBUTE_SUPPORTED_COMMANDS, ATTRIBUTE_LANGUAGE):
                 self.channel.send(MESSAGE_ATTRIBUTE_REQUEST, attribute=attribute)
             self.orca.baseline(self._on_baseline)
-        if not ready and self._current is not None and self._current.via == "nvda":
+            return
+        self._voice_name = None
+        if self._current is not None and self._current.via == "nvda":
             LOG.info("NVDA detached while speaking")
             self._current = None
             self._out("703 STOP")
@@ -642,6 +627,15 @@ class Module:
                 LOG.exception("no local Speech Dispatcher")
         return self._local
 
+    def _close_local(self) -> None:
+        local, self._local = self._local, None
+        if local is None:
+            return
+        try:
+            local.close()
+        except Exception as error:  # noqa: BLE001 - speechd raises its own exception types.
+            LOG.debug("cannot close the local Speech Dispatcher connection: %s", error)
+
     def _apply_settings(self, client: Any) -> None:
         setters = {
             "rate": lambda v: client.set_rate(int(v)),
@@ -669,17 +663,11 @@ class Module:
     def _speak_local(self, kind: str, text: str) -> None:
         client = self._local_client()
         if client is None:
-            self._out("701 BEGIN")
-            self._out("702 END")
+            self._begin_end()
             return
         message = _Message("local")
         LOG.debug("local %s: %r", kind, text)
         self._current = message
-        events = {
-            speechd.CallbackType.BEGIN: "701 BEGIN",
-            speechd.CallbackType.END: "702 END",
-            speechd.CallbackType.CANCEL: "703 STOP",
-        }
 
         def on_event(callback_type: Any, index_mark: str | None = None) -> None:
             # Called in the client's listener thread.
@@ -687,31 +675,29 @@ class Module:
 
         try:
             self._apply_settings(client)
-            if kind == "CHAR":
-                client.char(text)
-                self._on_local_event(message, speechd.CallbackType.BEGIN, None)
-                self._on_local_event(message, speechd.CallbackType.END, None)
-            elif kind == "SOUND_ICON":
-                client.sound_icon(text)
-                self._on_local_event(message, speechd.CallbackType.BEGIN, None)
-                self._on_local_event(message, speechd.CallbackType.END, None)
-            elif kind == "KEY":
-                client.key(text)
+            # Characters, keys and sound icons report no events: over at once.
+            immediate = {"CHAR": client.char, "KEY": client.key, "SOUND_ICON": client.sound_icon}
+            if kind in immediate:
+                immediate[kind](text)
                 self._on_local_event(message, speechd.CallbackType.BEGIN, None)
                 self._on_local_event(message, speechd.CallbackType.END, None)
             else:
                 client.speak(
                     text,
                     callback=on_event,
-                    event_types=[*events, speechd.CallbackType.INDEX_MARK],
+                    event_types=[
+                        speechd.CallbackType.BEGIN,
+                        speechd.CallbackType.END,
+                        speechd.CallbackType.CANCEL,
+                        speechd.CallbackType.INDEX_MARK,
+                    ],
                 )
         except Exception:
             LOG.exception("local speech failed")
-            self._local = None
+            self._close_local()
             if self._current is message:
                 self._current = None
-                self._out("701 BEGIN")
-                self._out("702 END")
+                self._begin_end()
 
     def _on_local_event(
         self, message: _Message, callback_type: Any, index_mark: str | None

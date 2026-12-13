@@ -30,6 +30,7 @@ with automatic language switching on (source/speech/manager.py:366-369).
 
 from __future__ import annotations
 
+from ..common.language import nvda_language, primary_language
 from ..common.speech import (
     COMMAND_PITCH,
     COMMAND_RATE,
@@ -74,20 +75,6 @@ def _int(settings: dict[str, str], name: str) -> int | None:
         return int(settings.get(name, ""))
     except ValueError:
         return None
-
-
-def primary_language(language: str | None) -> str:
-    return (language or "").replace("_", "-").split("-")[0].lower()
-
-
-def nvda_language(language: str | None) -> str | None:
-    """Speech Dispatcher's ``fr-FR``, NVDA's ``fr_FR``."""
-    if not language or language == "NULL":
-        return None
-    parts = language.replace("_", "-").split("-")
-    if len(parts) > 1:
-        return f"{parts[0].lower()}_{parts[1].upper()}"
-    return parts[0].lower()
 
 
 def prosody_commands(

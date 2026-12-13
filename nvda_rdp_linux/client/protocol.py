@@ -9,6 +9,7 @@ synthesizer driver asks for.
 
 from __future__ import annotations
 
+import functools
 import logging
 import threading
 from collections.abc import Callable
@@ -16,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from ..common import settings
-from ..common.rdaccess import legacy_protocol_version_frame
+from ..common.rdaccess import is_int, is_number, legacy_protocol_version_frame
 from ..common.speech import (
     ATTRIBUTE_AVAILABLE_LANGUAGES,
     ATTRIBUTE_LANGUAGE,
@@ -41,7 +42,6 @@ from ..common.speech import (
     MESSAGE_WAVE,
     PROSODY_COMMANDS,
     Prosody,
-    is_number,
     parse_prosody,
     prosody_command,
 )
@@ -239,7 +239,7 @@ def render_sequence(sequence: object) -> RenderedSequence:
         parameters = command.parameters
         if command.name == COMMAND_INDEX:
             index = parameters.get("index")
-            if not isinstance(index, int) or isinstance(index, bool):
+            if not is_int(index):
                 LOG.warning("ignoring invalid IndexCommand parameters=%s", parameters)
                 continue
             LOG.debug("received IndexCommand parameters=%s", parameters)
@@ -422,11 +422,7 @@ class ProtocolSession(RdAccessSession):
                 LOG.warning("cannot stop remote speech: %s", error)
 
     def _speak(self, sequence: object) -> None:
-        if (
-            isinstance(sequence, list)
-            and self._pitch_change != 0
-            and COMMAND_PITCH in SUPPORTED_COMMANDS
-        ):
+        if isinstance(sequence, list) and self._pitch_change != 0:
             sequence = [
                 prosody_command(COMMAND_PITCH, Prosody(self._pitch_change)),
                 *sequence,
@@ -486,10 +482,7 @@ class ProtocolSession(RdAccessSession):
         self._send_reached_indexes((index,), done=False)
 
     def _index_reporter(self, indexes: tuple[int, ...], *, done: bool) -> Callable[[], None]:
-        def report() -> None:
-            self._send_reached_indexes(indexes, done=done)
-
-        return report
+        return functools.partial(self._send_reached_indexes, indexes, done=done)
 
     def _tone(self, message: dict[str, Any]) -> None:
         hz = message.get("hz")
@@ -526,12 +519,12 @@ class ProtocolSession(RdAccessSession):
                 return self._output.get_setting(setting_id)
             except KeyError:
                 return MISSING
-        if attribute.startswith("available") and attribute.endswith("s"):
+        if settings.is_available_values_attribute(attribute):
             if not self._settings_management:
                 return {}
-            for setting_id in (settings.SETTING_VOICE,):
-                if attribute == settings.available_values_attribute(setting_id):
-                    return self._output.available_values(setting_id)
+            # The voice is the only setting with a list of values.
+            if attribute == settings.available_values_attribute(settings.SETTING_VOICE):
+                return self._output.available_values(settings.SETTING_VOICE)
             return MISSING
         return super()._attribute_value(attribute)
 

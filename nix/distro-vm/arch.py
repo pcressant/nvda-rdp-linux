@@ -114,14 +114,9 @@ def build(repository: Path, log: distro_vm.Log) -> None:
         for package in PACKAGES:
             vm.run(f"pacman -Qip ~/build/{ARCH.package_glob(package)}")
             vm.run(f"pacman -Qlp ~/build/{ARCH.package_glob(package)} | grep -v '/$'")
-        for old in dist.glob("*.pkg.tar.zst"):
-            old.unlink()
-        vm.get_files("build/*.pkg.tar.zst", dist)
-    names = sorted(path.name for path in dist.glob("*.pkg.tar.zst"))
-    missing = [p for p in PACKAGES if not any(n.startswith(f"{p}-") for n in names)]
-    if missing:
-        raise RuntimeError(f"packages not built: {missing}")
-    log.line(f"built into {dist}: {' '.join(names)}")
+        distro_vm.fetch_packages(
+            vm, "build/*.pkg.tar.zst", dist, {p: ARCH.package_glob(p) for p in PACKAGES}
+        )
     if not srcinfo_matches:
         raise RuntimeError(f".SRCINFO is out of date: the generated one is {dist / 'SRCINFO'}")
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # From draft-nvda-orca-rdp faae513, experiment 06 (rdaccess_brlapi/orca_settings.py).
 # Orca's contracted braille settings, read through Orca's public D-Bus service
-# (the Remote Controller), not its Python internals.
+# (orca_dbus).
 
 """Which liblouis table turns the text Orca writes into dots.
 
@@ -27,11 +27,11 @@ from collections.abc import Callable
 
 from gi.repository import Gio, GLib
 
+from .orca_dbus import read_properties
+
 LOG = logging.getLogger(__name__)
 
-BUS_NAME = "org.gnome.Orca1.Service"
-OBJECT_PATH = "/org/gnome/Orca1/Service/BraillePresenter"
-INTERFACE = "org.gnome.Orca1.BraillePresenter"
+EXTENSION = "BraillePresenter"
 REFRESH_SECONDS = 1.0
 
 
@@ -106,18 +106,7 @@ class OrcaBrailleSettings:
             return
         self._pending = True
         self._last_refresh = time.monotonic()
-        self._bus.call(
-            BUS_NAME,
-            OBJECT_PATH,
-            "org.freedesktop.DBus.Properties",
-            "GetAll",
-            GLib.Variant("(s)", (INTERFACE,)),
-            GLib.VariantType("(a{sv})"),
-            Gio.DBusCallFlags.NO_AUTO_START,
-            2000,
-            None,
-            self._on_reply,
-        )
+        read_properties(self._bus, EXTENSION, self._on_reply)
 
     def _on_reply(self, bus: Gio.DBusConnection, result: Gio.AsyncResult) -> None:
         self._pending = False

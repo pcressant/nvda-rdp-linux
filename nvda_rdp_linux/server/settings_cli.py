@@ -22,7 +22,7 @@ import sys
 from typing import Any
 
 from .. import __version__
-from .settings_service import socket_path
+from .paths import settings_socket_path
 
 TIMEOUT_SECONDS = 10
 EXIT_ERROR = 1
@@ -35,7 +35,7 @@ NOT_ALLOWED = (
 def request(channel: str, message: dict[str, Any]) -> dict[str, Any]:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(TIMEOUT_SECONDS)
-        sock.connect(socket_path(channel))
+        sock.connect(settings_socket_path(channel))
         sock.sendall(json.dumps(message).encode() + b"\n")
         data = b""
         while not data.endswith(b"\n"):

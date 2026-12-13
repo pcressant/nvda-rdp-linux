@@ -29,6 +29,17 @@ is [CHANGELOG.fr.md](CHANGELOG.fr.md).
 - Client: it listens in `$XDG_RUNTIME_DIR/rdaccess/` as well as in
   `$XDG_RUNTIME_DIR/nvda-rdp-linux/`; `NVDA_RDP_SOCKET` and
   `NVDA_RDP_BRAILLE_SOCKET` override both.
+- Server: the computer braille table and the language of the speech module
+  without NVDA follow the locale as the client does (`LC_ALL`, then
+  `LC_MESSAGES`, then `LANG`), instead of `LANG` alone.
+- `nvda-rdp-client`: `--cells` and `--rows` are checked when the client starts.
+
+### Fixed
+
+- Server: a braille key that types a backslash in computer braille is typed,
+  no longer dropped.
+- Server: the connection to the session's Speech Dispatcher, used while NVDA
+  is not attached, is closed when it fails instead of being left open.
 
 ### Removed
 

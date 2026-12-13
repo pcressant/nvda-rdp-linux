@@ -41,16 +41,16 @@ from ..common.braille import (
     MESSAGE_BRAILLE_INPUT,
     MESSAGE_DISPLAY,
 )
+from ..common.language import primary_language, system_language
 from ..common.rdaccess import (
-    ATTRIBUTE_TIME_SINCE_INPUT,
     MESSAGE_ATTRIBUTE_REQUEST,
     MESSAGE_ATTRIBUTE_VALUE,
+    is_int,
 )
 from .braille_input import BrailleInput
 from .brlapi_server import BrlapiServer, Write
 from .channel import Channel
 from .driver_settings import DriverSettings
-from .input_time import InputTime
 from .mutter_input import MutterKeyInjector
 from .orca_braille import OrcaBrailleSettings
 from .settings_service import SettingsService
@@ -66,8 +66,9 @@ KEY_TYPE_CMD = 0x20000000  # brltty: Headers/brlapi_constants.h, BRLAPI_KEY_TYPE
 
 
 def computer_table(tablesdir: str) -> str:
-    lang = (os.environ.get("LANG") or "en").split("_")[0].split(".")[0].lower()
-    return os.path.join(tablesdir, COMPUTER_TABLES.get(lang, DEFAULT_COMPUTER_TABLE))
+    """The computer braille table of the locale's language."""
+    language = primary_language(system_language())
+    return os.path.join(tablesdir, COMPUTER_TABLES.get(language, DEFAULT_COMPUTER_TABLE))
 
 
 def char_to_dots(table: str, text: str) -> list[int]:
@@ -97,10 +98,9 @@ class BrailleBridge:
             self._send_command,
             lambda: computer_table(tablesdir),
             MutterKeyInjector(),
-            self._input_contraction_table,
+            self._contraction_table,
             self._render_again,
         )
-        self._input_time = InputTime()
         self._num_cells = 0
         self._dimensions: dict[str, int] = {}
         self._last_write: Write | None = None
@@ -119,8 +119,8 @@ class BrailleBridge:
         self.server.stop()
         self.input.injector.close()
 
-    def _input_contraction_table(self) -> str | None:
-        """Orca's contraction table while contracted braille is on, for typing."""
+    def _contraction_table(self) -> str | None:
+        """Orca's contraction table while contracted braille is on."""
         if not self.settings.contracted:
             return None
         return self.settings.contraction_table() or None
@@ -128,7 +128,7 @@ class BrailleBridge:
     # Size
 
     def _set_dimension(self, attribute: str, value: object) -> None:
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        if not is_int(value) or value < 0:
             # Not "no display" (0): an invalid value changes nothing.
             LOG.warning("ignoring invalid %s=%r", attribute, value)
             return
@@ -194,10 +194,7 @@ class BrailleBridge:
         begin = max(1, write.region_begin) - 1
         text = (write.text or "")[: max(0, size - begin)]
         if text:
-            if self.settings.contracted:
-                table = self.settings.contraction_table() or computer_table(self._tablesdir)
-            else:
-                table = computer_table(self._tablesdir)
+            table = self._contraction_table() or computer_table(self._tablesdir)
             for i, value in enumerate(char_to_dots(table, text)):
                 cells[begin + i] = value
         if write.or_mask:
@@ -236,15 +233,7 @@ class BrailleBridge:
 
     def _on_message(self, message: dict[str, Any]) -> None:
         kind = message.get("type")
-        if kind == MESSAGE_ATTRIBUTE_REQUEST:
-            if message.get("attribute") == ATTRIBUTE_TIME_SINCE_INPUT:
-                # The client takes the remote session as focused while this is at most 200 ms.
-                self.channel.send(
-                    MESSAGE_ATTRIBUTE_VALUE,
-                    attribute=ATTRIBUTE_TIME_SINCE_INPUT,
-                    value=self._input_time.since_input(self.channel.attached_at),
-                )
-        elif kind == MESSAGE_ATTRIBUTE_VALUE:
+        if kind == MESSAGE_ATTRIBUTE_VALUE:
             attribute = message.get("attribute")
             self.driver_settings.on_attribute_value(attribute)
             if attribute in (ATTRIBUTE_NUM_CELLS, ATTRIBUTE_NUM_ROWS, ATTRIBUTE_NUM_COLS):

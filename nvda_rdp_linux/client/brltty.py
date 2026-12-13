@@ -17,6 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..common.braille import BrailleGesture
+from .braille import DEFAULT_NUM_CELLS, DEFAULT_NUM_ROWS
 
 LOG = logging.getLogger(__name__)
 
@@ -65,7 +66,9 @@ def command_names(api: Any) -> dict[int, str]:
     }
 
 
-def translate_key(key: dict[str, int], api: Any, names: dict[int, str], model: str | None):
+def translate_key(
+    key: dict[str, int], api: Any, names: dict[int, str], model: str | None
+) -> BrailleGesture | None:
     """Turn one expanded BrlAPI key into a gesture, or None when it is not forwarded."""
     if key.get("type") != api.KEY_TYPE_CMD:
         return None
@@ -266,8 +269,8 @@ class ReconnectingBrailleDisplay:
         self,
         *,
         priority: int = PRIORITY_REMOTE_ACTIVE,
-        fallback_cells: int = 40,
-        fallback_rows: int = 1,
+        fallback_cells: int = DEFAULT_NUM_CELLS,
+        fallback_rows: int = DEFAULT_NUM_ROWS,
         retry_interval: float = 5.0,
         connect: Callable[[], Any] | None = None,
     ) -> None:

@@ -12,6 +12,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from ..common import settings
 from ..common.braille import (
     ATTRIBUTE_GESTURE_MAP,
     ATTRIBUTE_NUM_CELLS,
@@ -32,8 +33,13 @@ LOG = logging.getLogger(__name__)
 
 PROTOCOL_VERSION_2_LEGACY = legacy_protocol_version_frame(DRIVER_TYPE)
 
+# The display size offered without a display, or until BrlAPI answers.
+DEFAULT_NUM_CELLS = 40
+DEFAULT_NUM_ROWS = 1
 
-def _check_dimensions(num_cells: int, num_rows: int) -> None:
+
+def check_dimensions(num_cells: int, num_rows: int) -> None:
+    """Raise ValueError unless ``num_rows`` rows of a ``num_cells`` display make sense."""
     if num_cells <= 0 or num_cells > 255:
         raise ValueError("num_cells must be between 1 and 255")
     if num_rows <= 0 or num_cells % num_rows:
@@ -61,8 +67,8 @@ class BrailleProtocolSession(RdAccessSession):
         self,
         *,
         send: Callable[[bytes], None] | None = None,
-        num_cells: int = 40,
-        num_rows: int = 1,
+        num_cells: int = DEFAULT_NUM_CELLS,
+        num_rows: int = DEFAULT_NUM_ROWS,
         output: BrailleOutput | None = None,
         gesture_map: dict[str, dict[str, object]] | None = None,
         request_versions: bool = False,
@@ -74,7 +80,7 @@ class BrailleProtocolSession(RdAccessSession):
             on_caps_lock_toggle=on_caps_lock_toggle,
         )
         if output is None:
-            _check_dimensions(num_cells, num_rows)
+            check_dimensions(num_cells, num_rows)
         self._output = output
         self._num_cells = num_cells
         self._num_rows = num_rows
@@ -126,9 +132,10 @@ class BrailleProtocolSession(RdAccessSession):
                 LOG.info("ignoring gestureMap request: braille input is not enabled")
                 return MISSING
             return [GESTURE_MAP_TYPE, self._gesture_map]
-        if attribute.startswith("setting_"):
+        # No driver settings: RDAccess's answers without settings management.
+        if settings.setting_id_from_attribute(attribute) is not None:
             return None
-        if attribute.startswith("available") and attribute.endswith("s"):
+        if settings.is_available_values_attribute(attribute):
             return {}
         return super()._attribute_value(attribute)
 

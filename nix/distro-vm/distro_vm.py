@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.request
 from collections.abc import Iterator
@@ -224,7 +225,10 @@ class VM:
         ]
 
     def run(self, command: str, check: bool = True, timeout: float | None = None) -> str:
-        """Run a shell command as ``builder``; its output goes to the log."""
+        """Run a shell command as ``builder``; its output goes to the log.
+
+        After ``timeout`` seconds, the command is killed and TimeoutError raised.
+        """
         self.log.write(f"{self.name}$ {command}\n")
         process = subprocess.Popen(
             [*self._ssh(), "bash", "-lc", shlex.quote(command)],
@@ -233,12 +237,28 @@ class VM:
             text=True,
             errors="replace",
         )
+        # The output is read until the end: the deadline needs its own timer.
+        timed_out = threading.Event()
+
+        def kill() -> None:
+            timed_out.set()
+            process.kill()
+
+        timer = threading.Timer(timeout, kill) if timeout is not None else None
+        if timer is not None:
+            timer.start()
         output = []
-        assert process.stdout is not None
-        for line in process.stdout:
-            output.append(line)
-            self.log.write(line)
-        code = process.wait(timeout=timeout)
+        try:
+            assert process.stdout is not None
+            for line in process.stdout:
+                output.append(line)
+                self.log.write(line)
+            code = process.wait()
+        finally:
+            if timer is not None:
+                timer.cancel()
+        if timed_out.is_set():
+            raise TimeoutError(f"command timed out after {timeout} s: {command}")
         if check and code != 0:
             raise RuntimeError(f"command failed with exit code {code}: {command}")
         return "".join(output)
@@ -382,6 +402,22 @@ def booted(
                     process.kill()
                     process.wait()
             log.line(f"{name} stopped")
+
+
+def fetch_packages(vm: VM, pattern: str, dist: Path, expected: dict[str, str]) -> None:
+    """Replace the package files of ``dist`` by those matching ``pattern`` in the VM.
+
+    ``expected`` gives the glob of each package's file: one missing raises.
+    """
+    files = Path(pattern).name
+    dist.mkdir(parents=True, exist_ok=True)
+    for old in dist.glob(files):
+        old.unlink()
+    vm.get_files(pattern, dist)
+    missing = [package for package, glob in expected.items() if not any(dist.glob(glob))]
+    if missing:
+        raise RuntimeError(f"packages not built: {missing}")
+    vm.log.line(f"built into {dist}: {' '.join(sorted(path.name for path in dist.glob(files)))}")
 
 
 def source_files(repository: Path) -> dict[str, tuple[bytes, int]]:

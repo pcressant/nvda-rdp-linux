@@ -23,6 +23,7 @@ from gi.repository import GLib
 
 from .braille_bridge import BrailleBridge
 from .glib_loop import configure_logging, quit_on_signals
+from .paths import runtime_path
 
 LOG = logging.getLogger(__name__)
 
@@ -42,7 +43,6 @@ def default_tablesdir() -> str:
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     parser = argparse.ArgumentParser(
         prog="nvda-rdp-brlapi-server", description=__doc__.split("\n")[0]
     )
@@ -51,7 +51,7 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--key",
-        default=os.path.join(runtime, "nvda-rdp-brlapi.key"),
+        default=runtime_path("nvda-rdp-brlapi.key"),
         help="key file written at start (default: %(default)s)",
     )
     parser.add_argument("--tables", default=None, help="liblouis tables directory")

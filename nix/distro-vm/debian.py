@@ -19,6 +19,7 @@ The logs are written to logs/, as text.
 
 from __future__ import annotations
 
+import shlex
 import sys
 from pathlib import Path
 
@@ -68,6 +69,35 @@ class Debian(system_test.Distribution):
     def enable_display_manager(self, vm: distro_vm.VM) -> None:
         # gdm3's installation makes it the display manager.
         vm.run("systemctl cat display-manager.service | head -3")
+
+    def install_patched_grd(self, vm: distro_vm.VM, patches: tuple[str, ...]) -> None:
+        work = "/home/builder/grd"
+        vm.run(
+            "sudo sed -i 's/^Types: deb$/Types: deb deb-src/'"
+            " /etc/apt/sources.list.d/debian.sources"
+            f" && {APT} update >/dev/null"
+            f" && {APT} install build-essential dpkg-dev devscripts curl >/dev/null"
+            f" && {APT} build-dep gnome-remote-desktop >/dev/null"
+        )
+        vm.run(f"mkdir -p {work} && cd {work} && apt-get source -q gnome-remote-desktop >/dev/null")
+        for url in patches:
+            vm.run(
+                f"cd {work}/gnome-remote-desktop-*/ && curl -sSfL {shlex.quote(url)}"
+                " | patch -p1 --no-backup-if-mismatch"
+            )
+        # A local version, above Debian's, kept back from upgrades.
+        vm.run(
+            f"cd {work}/gnome-remote-desktop-*/"
+            " && DEBFULLNAME=nvda-rdp DEBEMAIL=nvda-rdp@localhost"
+            " dch --local +door 'Channel door of gnome-remote-desktop!475.'"
+            " && DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -b -us -uc >/dev/null 2>&1",
+            timeout=3600,
+        )
+        vm.run(
+            f"{APT} install --allow-downgrades {work}/gnome-remote-desktop_*+door*.deb >/dev/null"
+            " && sudo apt-mark hold gnome-remote-desktop"
+            " && dpkg-query -W gnome-remote-desktop"
+        )
 
 
 DEBIAN = Debian()

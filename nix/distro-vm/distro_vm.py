@@ -314,10 +314,13 @@ def booted(
     memory_mib: int = 4096,
     disk: str = "40G",
     extra_args: tuple[str, ...] = (),
+    forwards: tuple[tuple[int, int], ...] = (),
 ) -> Iterator[VM]:
     """A VM of ``image`` (from latest_image), powered off when the block ends.
 
     ``extra_args`` are added to QEMU's command line, e.g. a second network.
+    ``forwards`` are (host port, guest port) pairs forwarded on 127.0.0.1,
+    besides SSH.
     """
     with tempfile.TemporaryDirectory(prefix=f"nvda-rdp-{name}-") as directory:
         work = Path(directory)
@@ -362,7 +365,10 @@ def booted(
             "-drive",
             f"file={seed},media=cdrom,readonly=on",
             "-nic",
-            f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{port}-:22",
+            "user,model=virtio-net-pci,"
+            + ",".join(
+                f"hostfwd=tcp:127.0.0.1:{host}-:{guest}" for host, guest in ((port, 22), *forwards)
+            ),
             "-serial",
             f"file:{console}",
             *extra_args,

@@ -278,6 +278,9 @@
           test-arch = app "arch" "test";
           build-debian = app "debian" "build";
           test-debian = app "debian" "test";
+          # The server VM alone, kept running for a test by hand from a real
+          # client (RDP on 127.0.0.1:13389), with the channel door.
+          serve-debian = app "debian" "serve";
         }
       );
 

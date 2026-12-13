@@ -15,12 +15,16 @@ screen keeps its usual speech.
 
 Each distribution (arch.py, debian.py) gives a Distribution: how to install
 packages and how to turn on Orca on GDM's login screen.
+
+The serve command sets up the server VM alone and keeps it running, its RDP
+port forwarded to the host, for a test by hand from a real client.
 """
 
 from __future__ import annotations
 
 import argparse
 import shlex
+import signal
 import subprocess
 import time
 from collections.abc import Callable
@@ -42,6 +46,24 @@ RDP_USER = "rdp-test"
 RDP_PASSWORD = "rdp-test-password"
 
 CLIENT_USER = "alice"
+
+# serve: RDP on this port of the host's 127.0.0.1, and the account to log
+# into at the remote login screen.
+SERVE_RDP_PORT = 13389
+SESSION_USER = "nvda"
+SESSION_PASSWORD = "nvda-test-password"
+
+# The code commits of gnome-remote-desktop!475 (the channel door), as in
+# nix/grd-channel-door.nix.
+DOOR_PATCHES = tuple(
+    f"https://gitlab.gnome.org/jsastrem/gnome-remote-desktop/-/commit/{rev}.patch"
+    for rev in (
+        "f67256e11a1d5d9c10c6ffc88ae7308224688d50",
+        "48e6c71e539b3d170d596019b8950d7d1441cc2d",
+        "0405f0618cc7de49aa83d886350cbdd7456e05d5",
+        "b6636509d6d5d4daffa62d16b613a0086faee137",
+    )
+)
 
 
 class Distribution:
@@ -77,6 +99,11 @@ class Distribution:
         raise NotImplementedError
 
     def enable_display_manager(self, vm: distro_vm.VM) -> None:
+        raise NotImplementedError
+
+    def install_patched_grd(self, vm: distro_vm.VM, patches: tuple[str, ...]) -> None:
+        """Rebuild the distribution's GNOME Remote Desktop with these patches
+        (URLs) and install it in place of its own."""
         raise NotImplementedError
 
 
@@ -396,6 +423,41 @@ def test(distribution: Distribution, repository: Path, log: distro_vm.Log) -> No
     log.line("all subtests passed")
 
 
+def serve(distribution: Distribution, repository: Path, log: distro_vm.Log, door: bool) -> None:
+    dist = repository / "dist" / distribution.name
+    image = distro_vm.latest_image(distro_vm.IMAGES[distribution.name], log)
+    with distro_vm.booted(
+        image,
+        log,
+        name=f"{distribution.name}-serve",
+        forwards=((SERVE_RDP_PORT, 3389),),
+    ) as server:
+        if door:
+            distribution.upgrade(server)
+            distribution.install_patched_grd(server, DOOR_PATCHES)
+        set_up_server(distribution, server, dist)
+        server.run(
+            f"sudo useradd -m -s /bin/bash {SESSION_USER}"
+            f" && echo {shlex.quote(f'{SESSION_USER}:{SESSION_PASSWORD}')} | sudo chpasswd"
+        )
+        server.run(
+            "for i in $(seq 60); do ss -ltn | grep -q ':3389 ' && exit 0; sleep 2; done; exit 1"
+        )
+        log.line(
+            f"ready: RDP on 127.0.0.1:{SERVE_RDP_PORT}, credentials {RDP_USER} / {RDP_PASSWORD},"
+            f" then log in as {SESSION_USER} / {SESSION_PASSWORD};"
+            f" SSH: ssh -i {server.key} -p {server.port} {distro_vm.USER}@127.0.0.1"
+        )
+        while server.process.poll() is None:
+            time.sleep(5)
+        log.line(f"QEMU exited with code {server.process.returncode}")
+
+
+def _stop_on_sigterm(_signum: int, _frame: object) -> None:
+    # The VM is powered off on the way out, as on Ctrl+C.
+    raise KeyboardInterrupt
+
+
 def main(
     distribution: Distribution,
     build: Callable[[Path, distro_vm.Log], None],
@@ -403,9 +465,15 @@ def main(
 ) -> int:
     """The command line of the build-* and test-* apps."""
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("command", choices=("build", "test"))
+    parser.add_argument("command", choices=("build", "test", "serve"))
     parser.add_argument("repository", type=Path, help="the working tree to build or test")
+    parser.add_argument(
+        "--no-door",
+        action="store_true",
+        help="serve: keep the distribution's GNOME Remote Desktop, without the channel door",
+    )
     arguments = parser.parse_args()
+    signal.signal(signal.SIGTERM, _stop_on_sigterm)
     repository = arguments.repository.resolve()
     stamp = time.strftime("%Y%m%d-%H%M%S")
     log = distro_vm.Log(
@@ -414,8 +482,12 @@ def main(
     try:
         if arguments.command == "build":
             build(repository, log)
+        elif arguments.command == "serve":
+            serve(distribution, repository, log, door=not arguments.no_door)
         else:
             test(distribution, repository, log)
+    except KeyboardInterrupt:
+        log.line("stopped")
     except (RuntimeError, TimeoutError, subprocess.CalledProcessError) as error:
         log.line(f"FAILED: {error}")
         log.line(f"log: {log.path}")

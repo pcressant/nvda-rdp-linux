@@ -39,6 +39,10 @@ in
     systemd.packages = [ cfg.package ];
     # nvda-rdp-settings and its man pages.
     environment.systemPackages = [ cfg.package ];
+    # GNOME Remote Desktop reads its channel allow-list from its own data
+    # directory and from /etc only.
+    environment.etc."gnome-remote-desktop/channels.d/nvda-rdp-server.conf".source =
+      "${cfg.package}/share/gnome-remote-desktop/channels.d/nvda-rdp-server.conf";
 
     systemd.user.units."nvda-rdp-server-session.service" = lib.mkIf (!cfg.loginScreen) {
       overrideStrategy = "asDropin";

@@ -28,6 +28,8 @@ In particular:
   them;
 - the library loaded into GNOME Remote Desktop (`nvda-rdp-grd-preload`) and
   the FreeRDP plugin (`nvda-rdp-dvc`);
+- the channels opened through GNOME Remote Desktop's channel door, and the
+  allow-list file the server package installs for it;
 - the server's BrlAPI server, Speech Dispatcher module and settings service.
 
 The security of RDP itself, FreeRDP, GNOME Remote Desktop, NVDA and RDAccess

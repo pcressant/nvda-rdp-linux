@@ -94,6 +94,7 @@ from ..common.speech import (
 )
 from .channel import Channel
 from .driver_settings import Choice, DriverSettings
+from .grd_channels import GrdChannelDoor
 from .input_time import InputTime
 from .orca_speech import OrcaSpeech
 from .prosody import NEUTRAL, nvda_language, prosody_commands, reset_commands
@@ -262,7 +263,12 @@ class _Message:
 class Module:
     def __init__(self) -> None:
         self.channel = Channel(
-            CHANNEL_NAME, DRIVER_TYPE, SOCKET_NAME, self._on_channel_message, self._on_ready
+            CHANNEL_NAME,
+            DRIVER_TYPE,
+            SOCKET_NAME,
+            self._on_channel_message,
+            self._on_ready,
+            door=GrdChannelDoor(),
         )
         self._prosody_enabled = os.environ.get(PROSODY_ENV) != "0"
         self._buffer = b""

@@ -15,9 +15,17 @@
 # are not blank (it only logs them: --braille-capture, at DEBUG). The local
 # login screen of the server must keep its usual speech.
 #
+# With door = true (checks.server-door), GNOME Remote Desktop has the channel
+# door of gnome-remote-desktop!475 (nix/grd-channel-door.nix, applied to the
+# test's pkgs) and the package has no preload: the channels must open over
+# D-Bus, at the login screen through the allow-list's LoginScreen=true.
+#
 # The RDP credentials are a fixture of these throwaway VMs; they are only
 # passed on standard input.
-{ self }:
+{
+  self,
+  door ? false,
+}:
 { lib, pkgs, ... }:
 let
   rdpUser = "rdp-test";
@@ -42,7 +50,7 @@ let
   '';
 in
 {
-  name = "nvda-rdp-server";
+  name = if door then "nvda-rdp-server-door" else "nvda-rdp-server";
 
   nodes.server =
     { config, ... }:
@@ -53,6 +61,14 @@ in
       services.desktopManager.gnome.enable = true;
       services.gnome.gnome-remote-desktop.enable = true;
       services.nvda-rdp-server.enable = true;
+      # Without the preload's drop-in, only the door can open the channels.
+      services.nvda-rdp-server.package = lib.mkIf door (
+        pkgs.nvda-rdp-server.overrideAttrs (old: {
+          postInstall = (old.postInstall or "") + ''
+            rm -r $out/lib/systemd/user/gnome-remote-desktop-handover.service.d
+          '';
+        })
+      );
 
       # Orca on the login screen.
       programs.dconf.profiles.gdm.databases = [
@@ -255,18 +271,48 @@ in
               300,
           )
           server.wait_until_succeeds("pgrep -f '[n]vda_rdp_linux.server.brlapi_main'", timeout=60)
-          # The channel library is loaded into the handover daemon.
-          server.wait_until_succeeds(
+          preload_loaded = (
               "for pid in $(pgrep -f '[g]nome-remote-desktop-daemon --handover'); do"
-              " grep -q libnvda-rdp-grd-preload /proc/$pid/maps && exit 0; done; exit 1",
-              timeout=60,
+              " grep -q libnvda-rdp-grd-preload /proc/$pid/maps && exit 0; done; exit 1"
           )
-          wait_or_dump(
-              server,
-              journal_has("gnome-remote-desktop-daemon", "NVDA-SPEECH: channel open"),
-              ["gnome-remote-desktop-handover.service", "nvda-rdp-speechd.service", "orca.service"],
-              120,
-          )
+          if ${if door then "True" else "False"}:
+              # The door, at the login screen, and no channel library.
+              wait_or_dump(
+                  server,
+                  journal_has("gnome-remote-desktop-daemon", "(login screen)"),
+                  ["gnome-remote-desktop-handover.service"],
+                  120,
+              )
+              server.fail(preload_loaded)
+              wait_or_dump(
+                  server,
+                  journal_has(
+                      "nvda-rdp-brlapi-server",
+                      "NVDA-BRAILLE: channel open through GNOME Remote Desktop",
+                  ),
+                  ["gnome-remote-desktop-handover.service", "nvda-rdp-brlapi.service"],
+                  120,
+              )
+              wait_or_dump(
+                  server,
+                  "grep -q 'NVDA-SPEECH: channel open through GNOME Remote Desktop'"
+                  " /run/user/*/nvda-rdp-speechd-module.log",
+                  ["gnome-remote-desktop-handover.service", "nvda-rdp-speechd.service"],
+                  120,
+              )
+          else:
+              # The channel library is loaded into the handover daemon.
+              server.wait_until_succeeds(preload_loaded, timeout=60)
+              wait_or_dump(
+                  server,
+                  journal_has("gnome-remote-desktop-daemon", "NVDA-SPEECH: channel open"),
+                  [
+                      "gnome-remote-desktop-handover.service",
+                      "nvda-rdp-speechd.service",
+                      "orca.service",
+                  ],
+                  120,
+              )
 
       with subtest("Both channels negotiate RDAccess version 2"):
           wait_or_dump(

@@ -23,5 +23,12 @@ directories:
 - `gnome-remote-desktop-handover.service.d/nvda-rdp-server.conf` loads the
   channel library into GNOME Remote Desktop's session daemon.
 
+`channels.d/nvda-rdp-server.conf` goes to GNOME Remote Desktop's channel
+allow-list (`/usr/share/gnome-remote-desktop/channels.d` on Arch and Debian;
+on NixOS the module links it into `/etc/gnome-remote-desktop/channels.d`). A
+GNOME Remote Desktop with the channel door (gnome-remote-desktop!475) then
+lets the servers open the `NVDA-SPEECH` and `NVDA-BRAILLE` channels over
+D-Bus, with no preload; one without the door ignores the file.
+
 In a local session the check finds the session is not remote: nothing else
 starts and Orca keeps its usual BRLTTY and Speech Dispatcher.

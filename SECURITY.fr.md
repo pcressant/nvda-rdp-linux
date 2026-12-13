@@ -30,6 +30,8 @@ En particulier :
 - les sockets Unix du client et du serveur, et qui peut s'y connecter ;
 - la bibliothèque chargée dans GNOME Remote Desktop (`nvda-rdp-grd-preload`)
   et le greffon FreeRDP (`nvda-rdp-dvc`) ;
+- les canaux ouverts par la porte des canaux de GNOME Remote Desktop, et le
+  fichier de liste d'autorisation que le paquet serveur installe pour elle ;
 - le serveur BrlAPI, le module Speech Dispatcher et le service de réglages du
   serveur.
 

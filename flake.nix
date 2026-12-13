@@ -284,6 +284,15 @@
       # System tests in NixOS VMs (KVM).
       checks = forAllSystems (system: {
         server = (pkgsFor system).testers.runNixOSTest (import ./nix/tests/server.nix { inherit self; });
+        # The same through GNOME Remote Desktop's channel door
+        # (gnome-remote-desktop!475, not merged yet), with no preload. Not run
+        # by CI: it builds a patched GNOME Remote Desktop.
+        server-door = ((pkgsFor system).extend (import ./nix/grd-channel-door.nix)).testers.runNixOSTest (
+          import ./nix/tests/server.nix {
+            inherit self;
+            door = true;
+          }
+        );
       });
 
       packages = forAllSystems (

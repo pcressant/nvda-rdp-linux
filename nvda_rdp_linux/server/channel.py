@@ -4,11 +4,14 @@
 
 """Server side of one RDAccess channel (``NVDA-SPEECH`` or ``NVDA-BRAILLE``).
 
-The GNOME Remote Desktop preload exposes each channel as a Unix socket in
-``$XDG_RUNTIME_DIR/gnome-remote-desktop/``.  Connecting to it makes GNOME
-Remote Desktop open the dynamic virtual channel towards the RDP client.  Each
-channel message travels in one frame of the 32-bit length framing
-(``common.framing``), as between the FreeRDP plugin and the client.
+GNOME Remote Desktop opens the dynamic virtual channel towards the RDP client
+in one of two ways.  When it has the channel door (``grd_channels``), the
+channel is asked for over D-Bus.  Otherwise, the GNOME Remote Desktop preload
+exposes each channel as a Unix socket in
+``$XDG_RUNTIME_DIR/gnome-remote-desktop/``, and connecting to it opens the
+channel.  Both give a Unix socket on which each channel message travels in one
+frame of the 32-bit length framing (``common.framing``), as between the
+FreeRDP plugin and the client.
 
 The client attaches with XON, then the server announces protocol version 2
 and both sides switch to JSON Lines.  XOFF detaches the client.
@@ -44,6 +47,7 @@ from ..common.rdaccess import (
     legacy_protocol_version_frame,
     parse_legacy_attribute,
 )
+from .grd_channels import GrdChannelDoor, OpenResult, Outcome
 
 LOG = logging.getLogger(__name__)
 
@@ -76,12 +80,19 @@ class Channel:
         file_name: str,
         on_message: Callable[[dict[str, Any]], None],
         on_ready_changed: Callable[[bool], None] | None = None,
+        door: GrdChannelDoor | None = None,
     ) -> None:
         self.name = name
         self._driver_type = driver_type
         self._path = socket_path(file_name)
         self._on_message = on_message
         self._on_ready_changed = on_ready_changed
+        self._door = door
+        # An OpenChannel call is under way; its result is dropped if the
+        # generation changed since (the channel was stopped).
+        self._opening = False
+        self._generation = 0
+        self._not_allowed_logged = False
         self._sock: socket.socket | None = None
         self._watch_id = 0
         self._retry_id = 0
@@ -98,6 +109,8 @@ class Channel:
     # Lifecycle
 
     def start(self) -> None:
+        if self._door is not None:
+            self._door.start(self._on_connection_added)
         if self._sock is None and not self._retry_id:
             self._try_connect()
 
@@ -105,6 +118,10 @@ class Channel:
         if self._retry_id:
             GLib.source_remove(self._retry_id)
             self._retry_id = 0
+        self._generation += 1
+        self._opening = False
+        if self._door is not None:
+            self._door.stop()
         self._close(retry=False)
 
     def _schedule_retry(self, seconds: int) -> None:
@@ -117,6 +134,52 @@ class Channel:
         return GLib.SOURCE_REMOVE
 
     def _try_connect(self) -> None:
+        if self._sock is not None or self._opening:
+            return
+        if self._door is None:
+            self._connect_preload()
+            return
+        self._opening = True
+        generation = self._generation
+        self._door.open(self.name, lambda result: self._on_door_result(generation, result))
+
+    def _on_connection_added(self) -> None:
+        """A new RDP connection: open the channel now, not at the next retry."""
+        if self._sock is not None or self._opening:
+            return
+        if self._retry_id:
+            GLib.source_remove(self._retry_id)
+            self._retry_id = 0
+        self._try_connect()
+
+    def _on_door_result(self, generation: int, result: OpenResult) -> None:
+        if generation != self._generation:
+            if result.sock is not None:
+                result.sock.close()
+            return
+        self._opening = False
+        if result.outcome is Outcome.OPENED and result.sock is not None:
+            self._adopt(result.sock, f"through GNOME Remote Desktop ({result.detail})")
+        elif result.outcome is Outcome.UNAVAILABLE:
+            self._connect_preload()
+        elif result.outcome is Outcome.NOT_ALLOWED:
+            if not self._not_allowed_logged:
+                self._not_allowed_logged = True
+                LOG.warning(
+                    "%s: GNOME Remote Desktop refuses the channel (%s); is "
+                    "nvda-rdp-server.conf in its channels.d? Trying the preload",
+                    self.name,
+                    result.detail,
+                )
+            self._connect_preload()
+        elif result.outcome is Outcome.REFUSED:
+            LOG.debug("%s: the client did not open the channel: %s", self.name, result.detail)
+            self._schedule_retry(RETRY_SECONDS_NO_CLIENT)
+        else:
+            LOG.warning("%s: cannot open the channel: %s", self.name, result.detail)
+            self._schedule_retry(RETRY_SECONDS)
+
+    def _connect_preload(self) -> None:
         if not os.path.exists(self._path):
             self._schedule_retry(RETRY_SECONDS)
             return
@@ -128,6 +191,9 @@ class Channel:
             LOG.debug("%s: cannot connect to %s: %s", self.name, self._path, error)
             self._schedule_retry(RETRY_SECONDS)
             return
+        self._adopt(sock, f"through {self._path}")
+
+    def _adopt(self, sock: socket.socket, how: str) -> None:
         sock.setblocking(False)
         self._sock = sock
         self._frames.reset()
@@ -140,7 +206,7 @@ class Channel:
             GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR,
             self._on_io,
         )
-        LOG.info("%s: channel open, waiting for the RDAccess client", self.name)
+        LOG.info("%s: channel open %s, waiting for the RDAccess client", self.name, how)
 
     def _close(self, retry: bool = True) -> None:
         if self._watch_id:

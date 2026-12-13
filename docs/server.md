@@ -65,8 +65,9 @@ Windows: NVDA + RDAccess, mstsc
         |
         | RDP, dynamic virtual channels NVDA-SPEECH and NVDA-BRAILLE
         v
-GNOME Remote Desktop (unmodified)
-  + libnvda-rdp-grd-preload.so (LD_PRELOAD): each channel as a Unix socket
+GNOME Remote Desktop
+  with its channel door: OpenChannel over D-Bus gives a Unix socket
+  otherwise + libnvda-rdp-grd-preload.so (LD_PRELOAD): each channel as a Unix socket
         |
         | 32-bit framed Unix sockets, one RDAccess channel each
         v
@@ -94,6 +95,18 @@ nor reconfigured.
   plugin, one frame per channel message. It calls GNOME Remote Desktop's own
   WinPR functions, looked up at run time, and logs through WLog with the tag
   `nvda-rdp.grd-preload`.
+* GNOME Remote Desktop's channel door, when it has one
+  ([gnome-remote-desktop!475](https://gitlab.gnome.org/GNOME/gnome-remote-desktop/-/merge_requests/475),
+  not merged yet). Each GNOME Remote Desktop daemon of the session exports
+  `org.gnome.RemoteDesktop.Rdp.Channels` for each RDP connection; its
+  `OpenChannel` gives a Unix socket with the same frames. The two servers ask
+  for their channel there first (`nvda_rdp_linux/server/grd_channels.py`),
+  on the most recent connection of the handover daemon, else the headless or
+  desktop-sharing one, and again as soon as a new connection appears. The
+  channels must be listed in GNOME Remote Desktop's allow-list: the package
+  installs `nvda-rdp-server.conf` there, with `LoginScreen=true`. Without the
+  door, or if the allow-list refuses them, the servers use the preload's
+  sockets.
 * `nvda-rdp-server-session` and its unit, at the start of each graphical
   session, GDM's login screens included: from logind's `Remote` and `Class`
   properties, decide whether the session is served. For a remote session,
@@ -137,6 +150,7 @@ RDAccess server role, the one NVDA plays on Windows.
 | `/usr/libexec/nvda-rdp-linux/` | `nvda-rdp-server-session`, `nvda-rdp-brlapi-server`, `nvda-rdp-speechd-module` |
 | `/usr/share/nvda-rdp-linux/speechd/speechd.conf` | the session's Speech Dispatcher configuration |
 | `/usr/lib/systemd/user/` | the three units and the two drop-in directories |
+| `/usr/share/gnome-remote-desktop/channels.d/nvda-rdp-server.conf` | the channels in GNOME Remote Desktop's allow-list (its channel door) |
 | `$XDG_RUNTIME_DIR/nvda-rdp-server/` | state of the session: `remote`, `orca.env`; sockets `speech-settings.sock` and `braille-settings.sock` of `nvda-rdp-settings`, mode 0600 |
 | `$XDG_RUNTIME_DIR/nvda-rdp-brlapi.key` | BrlAPI key, mode 0600 |
 | `$XDG_RUNTIME_DIR/nvda-rdp-speechd-module.log` | log of the speech module |
@@ -393,6 +407,11 @@ details.
   this, with no change to Orca.
 * **An unmodified GNOME Remote Desktop.** GNOME Remote Desktop opens no
   arbitrary channel; a patch worked, then the preloaded library replaced it.
+  The request for a proper interface
+  ([gnome-remote-desktop#394](https://gitlab.gnome.org/GNOME/gnome-remote-desktop/-/work_items/394))
+  led to the channel door of gnome-remote-desktop!475, which the servers use
+  when it is there; the preload stays for GNOME Remote Desktop releases
+  without it.
 * **Servers of the session, not of the machine.** The machine's Speech
   Dispatcher and BRLTTY keep serving local sessions; Orca of a remote session
   is pointed elsewhere by its environment only.

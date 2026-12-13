@@ -12,12 +12,14 @@
 #   PKGLIBDIR          directory of libnvda-rdp-grd-preload.so
 #   PKGDATADIR         e.g. /usr/share/nvda-rdp-linux
 #   USERUNITDIR        e.g. /usr/lib/systemd/user
+#   GRD_CHANNELSDIR    GNOME Remote Desktop's channel allow-list,
+#                      e.g. /usr/share/gnome-remote-desktop/channels.d
 #   PYTHON             Python 3 interpreter that finds nvda_rdp_linux
 #   SPEECH_DISPATCHER  the speech-dispatcher program
 #   SESSION_PATH       PATH of nvda-rdp-server-session (loginctl, coreutils)
 set -eu
 
-for name in BINDIR LIBEXECDIR PKGLIBDIR PKGDATADIR USERUNITDIR PYTHON SPEECH_DISPATCHER SESSION_PATH; do
+for name in BINDIR LIBEXECDIR PKGLIBDIR PKGDATADIR USERUNITDIR GRD_CHANNELSDIR PYTHON SPEECH_DISPATCHER SESSION_PATH; do
   eval "value=\${$name:-}"
   if [ -z "$value" ]; then
     echo "install.sh: $name is not set" >&2
@@ -54,3 +56,4 @@ expand systemd/orca.service.d/nvda-rdp-server.conf \
   "$DESTDIR$USERUNITDIR/orca.service.d/nvda-rdp-server.conf" 644
 expand systemd/gnome-remote-desktop-handover.service.d/nvda-rdp-server.conf.in \
   "$DESTDIR$USERUNITDIR/gnome-remote-desktop-handover.service.d/nvda-rdp-server.conf" 644
+expand channels.d/nvda-rdp-server.conf "$DESTDIR$GRD_CHANNELSDIR/nvda-rdp-server.conf" 644

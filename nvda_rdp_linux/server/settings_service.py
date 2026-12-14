@@ -34,6 +34,7 @@ from gi.repository import GLib
 from ..common.settings import KIND_BOOLEAN, KIND_NUMERIC
 from .driver_settings import Choice, DriverSettings, Setting
 from .paths import settings_socket_path
+from .socket_writer import SocketWriter
 
 LOG = logging.getLogger(__name__)
 
@@ -186,13 +187,13 @@ class SettingsService:
         return GLib.SOURCE_CONTINUE
 
     def _answer(self, conn: socket.socket, answer: dict[str, Any]) -> None:
-        try:
-            conn.setblocking(True)
-            conn.sendall(json.dumps(answer, ensure_ascii=False).encode() + b"\n")
-        except OSError as error:
-            LOG.debug("cannot answer a settings request: %s", error)
-        finally:
+        def on_error(reason: str) -> None:
+            LOG.debug("cannot answer a settings request: %s", reason)
             conn.close()
+
+        writer = SocketWriter(conn, on_error)
+        if writer.write(json.dumps(answer, ensure_ascii=False).encode() + b"\n"):
+            writer.when_sent(conn.close)
 
     # Requests
 

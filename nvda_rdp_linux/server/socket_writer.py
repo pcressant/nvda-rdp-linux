@@ -35,6 +35,7 @@ class SocketWriter:
         self._pending = bytearray()
         self._watch_id = 0
         self._failed = False
+        self._on_sent: Callable[[], None] | None = None
 
     def write(self, data: bytes) -> bool:
         """Send ``data`` now or once the socket is writable; False if writing failed."""
@@ -61,9 +62,20 @@ class SocketWriter:
             )
         return True
 
+    def when_sent(self, callback: Callable[[], None]) -> None:
+        """Call ``callback`` once everything written so far has gone, now if
+        nothing waits; never if writing fails."""
+        if self._failed:
+            return
+        if self._pending:
+            self._on_sent = callback
+        else:
+            callback()
+
     def close(self) -> None:
         """Drop what waits; the owner closes the socket."""
         self._failed = True
+        self._on_sent = None
         self._pending.clear()
         if self._watch_id:
             GLib.source_remove(self._watch_id)
@@ -82,6 +94,9 @@ class SocketWriter:
         if self._pending:
             return GLib.SOURCE_CONTINUE
         self._watch_id = 0
+        on_sent, self._on_sent = self._on_sent, None
+        if on_sent is not None:
+            on_sent()
         return GLib.SOURCE_REMOVE
 
     def _fail(self, reason: str) -> None:

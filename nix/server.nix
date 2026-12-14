@@ -52,6 +52,7 @@ pkgs.stdenvNoCC.mkDerivation {
       PKGLIBDIR=${preload}/lib/nvda-rdp-linux \
       PKGDATADIR=$out/share/nvda-rdp-linux \
       USERUNITDIR=$out/lib/systemd/user \
+      GRD_CHANNELSDIR=$out/share/gnome-remote-desktop/channels.d \
       PYTHON=$python3Env \
       SPEECH_DISPATCHER=${pkgs.speechd}/bin/speech-dispatcher \
       SESSION_PATH=${sessionPath} \

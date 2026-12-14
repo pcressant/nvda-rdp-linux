@@ -51,6 +51,7 @@ from .braille_input import BrailleInput
 from .brlapi_server import BrlapiServer, Write
 from .channel import Channel
 from .driver_settings import DriverSettings
+from .grd_channels import GrdChannelDoor
 from .mutter_input import MutterKeyInjector
 from .orca_braille import OrcaBrailleSettings
 from .settings_service import SettingsService
@@ -89,7 +90,12 @@ class BrailleBridge:
         self._tablesdir = tablesdir
         self.server = BrlapiServer(port, key_path, self._on_write)
         self.channel = Channel(
-            CHANNEL_NAME, DRIVER_TYPE, SOCKET_NAME, self._on_message, self._on_ready
+            CHANNEL_NAME,
+            DRIVER_TYPE,
+            SOCKET_NAME,
+            self._on_message,
+            self._on_ready,
+            door=GrdChannelDoor(),
         )
         self.settings = OrcaBrailleSettings(tablesdir, self._render_again)
         self.driver_settings = DriverSettings(self.channel)

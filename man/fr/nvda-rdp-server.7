@@ -35,6 +35,18 @@ et
 .IR nvda-braille.sock .
 GNOME Remote Desktop lui-même n'est pas modifié.
 .TP
+.B org.gnome.RemoteDesktop.Rdp.Channels
+La porte des canaux d'un GNOME Remote Desktop qui en a une (demande de fusion
+475, pas encore intégrée). Les serveurs lui demandent d'abord leur canal par
+D-Bus, et utilisent les sockets de la bibliothèque préchargée sans elle. Les
+canaux doivent figurer dans sa liste d'autorisation :
+.I /usr/share/gnome-remote-desktop/channels.d/nvda-rdp-server.conf
+les y inscrit, avec
+.BR LoginScreen=true .
+Un fichier vide du même nom dans
+.I /etc/gnome-remote-desktop/channels.d/
+les retire de la liste.
+.TP
 .B nvda-rdp-server-session.service
 Au début de chaque session graphique, écran de connexion de GDM compris,
 décide d'après les propriétés

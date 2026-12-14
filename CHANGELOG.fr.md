@@ -13,6 +13,12 @@ est la traduction de [CHANGELOG.md](CHANGELOG.md), qui fait référence.
   reprend le focus, pour qu'elle ne parle pas par-dessus le NVDA distant ;
   `--keep-local-speech-on-focus` la conserve.
 - `--version` pour `nvda-rdp-client` et `nvda-rdp-settings`.
+- Serveur : les canaux sont ouverts par la porte des canaux de GNOME Remote
+  Desktop (D-Bus `org.gnome.RemoteDesktop.Rdp.Channels`,
+  gnome-remote-desktop!475) quand GNOME Remote Desktop l'a, sans bibliothèque
+  préchargée ; sinon par la bibliothèque préchargée comme avant. Le paquet
+  inscrit `NVDA-SPEECH` et `NVDA-BRAILLE` dans la liste d'autorisation de
+  GNOME Remote Desktop (`channels.d/nvda-rdp-server.conf`).
 - Intégration continue : lint, tests unitaires, golden et système, construction
   des paquets.
 - Publication automatique : les paquets Debian sont construits et joints à la

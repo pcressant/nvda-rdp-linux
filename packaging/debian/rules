@@ -34,6 +34,7 @@ override_dh_auto_install:
 	  PKGLIBDIR=/usr/lib/$(DEB_HOST_MULTIARCH)/nvda-rdp-linux \
 	  PKGDATADIR=/usr/share/nvda-rdp-linux \
 	  USERUNITDIR=/usr/lib/systemd/user \
+	  GRD_CHANNELSDIR=/usr/share/gnome-remote-desktop/channels.d \
 	  PYTHON=/usr/bin/python3 \
 	  SPEECH_DISPATCHER=/usr/bin/speech-dispatcher \
 	  SESSION_PATH=/usr/bin \

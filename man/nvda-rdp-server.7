@@ -32,6 +32,18 @@ and
 .IR nvda-braille.sock .
 GNOME Remote Desktop itself is not modified.
 .TP
+.B org.gnome.RemoteDesktop.Rdp.Channels
+The channel door of a GNOME Remote Desktop that has one (merge request 475,
+not merged yet). The servers ask it for their channel over D-Bus first, and
+use the preload's sockets without it. The channels must be listed in its
+allow-list:
+.I /usr/share/gnome-remote-desktop/channels.d/nvda-rdp-server.conf
+lists them, with
+.BR LoginScreen=true .
+An empty file of the same name in
+.I /etc/gnome-remote-desktop/channels.d/
+removes them from the list.
+.TP
 .B nvda-rdp-server-session.service
 At the start of each graphical session, including GDM's login screen, decides
 from logind's

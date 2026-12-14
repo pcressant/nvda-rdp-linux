@@ -278,12 +278,24 @@
           test-arch = app "arch" "test";
           build-debian = app "debian" "build";
           test-debian = app "debian" "test";
+          # The server VM alone, kept running for a test by hand from a real
+          # client (RDP on 127.0.0.1:13389), with the channel door.
+          serve-debian = app "debian" "serve";
         }
       );
 
       # System tests in NixOS VMs (KVM).
       checks = forAllSystems (system: {
         server = (pkgsFor system).testers.runNixOSTest (import ./nix/tests/server.nix { inherit self; });
+        # The same through GNOME Remote Desktop's channel door
+        # (gnome-remote-desktop!475, not merged yet), with no preload. Not run
+        # by CI: it builds a patched GNOME Remote Desktop.
+        server-door = ((pkgsFor system).extend (import ./nix/grd-channel-door.nix)).testers.runNixOSTest (
+          import ./nix/tests/server.nix {
+            inherit self;
+            door = true;
+          }
+        );
       });
 
       packages = forAllSystems (

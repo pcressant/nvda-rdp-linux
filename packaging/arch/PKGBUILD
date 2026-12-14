@@ -180,6 +180,7 @@ package_nvda-rdp-server-git() {
       PKGLIBDIR=/usr/lib/nvda-rdp-linux \
       PKGDATADIR=/usr/share/nvda-rdp-linux \
       USERUNITDIR=/usr/lib/systemd/user \
+      GRD_CHANNELSDIR=/usr/share/gnome-remote-desktop/channels.d \
       PYTHON=/usr/bin/python3 \
       SPEECH_DISPATCHER=/usr/bin/speech-dispatcher \
       SESSION_PATH=/usr/bin \

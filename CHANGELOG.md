@@ -40,6 +40,9 @@ is [CHANGELOG.fr.md](CHANGELOG.fr.md).
   no longer dropped.
 - Server: the connection to the session's Speech Dispatcher, used while NVDA
   is not attached, is closed when it fails instead of being left open.
+- Server: a peer that stops reading (GNOME Remote Desktop's channel, a BrlAPI
+  client) no longer blocks the speech or braille server; what it does not
+  take waits, and past 1 MiB the server drops the connection.
 
 ### Removed
 

@@ -124,36 +124,6 @@ def decode_json_line(line: bytes) -> dict[str, Any] | None:
     return value
 
 
-class JsonLineDecoder:
-    """Decode a stream made of JSON Lines only."""
-
-    def __init__(self) -> None:
-        self._buffer = bytearray()
-
-    def feed(self, data: bytes) -> list[dict[str, Any]]:
-        self._buffer.extend(data)
-        messages: list[dict[str, Any]] = []
-        while True:
-            try:
-                end = self._buffer.index(b"\n")
-            except ValueError:
-                break
-            line = bytes(self._buffer[:end])
-            del self._buffer[: end + 1]
-            message = decode_json_line(line)
-            if message is not None:
-                messages.append(message)
-        return messages
-
-    def disconnect(self) -> None:
-        if self._buffer:
-            LOG.warning(
-                "discarding %d buffered RDAccess bytes on disconnect",
-                len(self._buffer),
-            )
-        self._buffer.clear()
-
-
 # Mixed stream
 
 
@@ -216,30 +186,36 @@ class StreamDecoder:
             first = self._buffer[0]
             if first == ord("\n"):
                 del self._buffer[0]
-            elif first in self._connection_bytes:
+                continue
+            if first in self._connection_bytes:
                 del self._buffer[0]
                 return ConnectionByte(bytes([first]))
-            elif first == ord("{"):
+            if first == ord("{"):
                 end = self._buffer.find(b"\n")
                 if end < 0:
                     return None
-                line = bytes(self._buffer[:end])
-                del self._buffer[: end + 1]
-                message = decode_json_line(line)
+                message = self._pop_json_line(end)
                 if message is not None:
                     return message
-            elif first == self._driver_type:
-                if len(self._buffer) < LEGACY_HEADER_SIZE:
-                    return None
-                size = int.from_bytes(self._buffer[2:4], "little")
-                end = LEGACY_HEADER_SIZE + size
-                if len(self._buffer) < end:
-                    return None
-                frame = LegacyFrame(self._buffer[1], bytes(self._buffer[LEGACY_HEADER_SIZE:end]))
-                del self._buffer[:end]
-                return frame
-            else:
-                invalid = InvalidBytes(bytes(self._buffer))
-                self._buffer.clear()
-                return invalid
+                continue  # Invalid, logged and dropped.
+            if first == self._driver_type:
+                return self._pop_legacy_frame()
+            invalid = InvalidBytes(bytes(self._buffer))
+            self._buffer.clear()
+            return invalid
         return None
+
+    def _pop_json_line(self, end: int) -> dict[str, Any] | None:
+        line = bytes(self._buffer[:end])
+        del self._buffer[: end + 1]
+        return decode_json_line(line)
+
+    def _pop_legacy_frame(self) -> LegacyFrame | None:
+        if len(self._buffer) < LEGACY_HEADER_SIZE:
+            return None
+        end = LEGACY_HEADER_SIZE + int.from_bytes(self._buffer[2:4], "little")
+        if len(self._buffer) < end:
+            return None
+        frame = LegacyFrame(self._buffer[1], bytes(self._buffer[LEGACY_HEADER_SIZE:end]))
+        del self._buffer[:end]
+        return frame

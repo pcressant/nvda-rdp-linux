@@ -26,12 +26,9 @@ from ..common.braille import (
     BrailleGesture,
     parse_cells,
 )
-from ..common.rdaccess import legacy_protocol_version_frame
 from .session import MISSING, RdAccessSession
 
 LOG = logging.getLogger(__name__)
-
-PROTOCOL_VERSION_2_LEGACY = legacy_protocol_version_frame(DRIVER_TYPE)
 
 # The display size offered without a display, or until BrlAPI answers.
 DEFAULT_NUM_CELLS = 40

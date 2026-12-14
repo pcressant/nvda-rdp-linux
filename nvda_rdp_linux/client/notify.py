@@ -59,7 +59,8 @@ class ConnectionNotifier:
             LOG.debug("notifying %r", message)
             try:
                 self._speak(message)
-            except Exception as error:  # noqa: BLE001 - a notification must not stop the client.
-                LOG.error("cannot speak connection notification: %s", error)
+            except Exception:
+                # A notification must not stop the client.
+                LOG.exception("cannot speak connection notification")
         if self._mode in ("sound", "both") and self._audio is not None:
             self._audio.wave("waves\\connected.wav" if connected else "waves\\disconnected.wav")

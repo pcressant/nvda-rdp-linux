@@ -48,6 +48,7 @@ from ..common.rdaccess import (
 )
 from .input_time import InputTime
 from .paths import runtime_path
+from .socket_writer import SocketWriter
 
 LOG = logging.getLogger(__name__)
 
@@ -88,6 +89,7 @@ class Channel:
         self._on_message = on_message
         self._on_ready_changed = on_ready_changed
         self._sock: socket.socket | None = None
+        self._writer: SocketWriter | None = None
         self._watch_id = 0
         self._retry_id = 0
         self._frames = FrameDecoder()
@@ -126,7 +128,7 @@ class Channel:
         if not os.path.exists(self._path):
             self._schedule_retry(RETRY_SECONDS)
             return
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             sock.connect(self._path)
         except OSError as error:
@@ -134,8 +136,8 @@ class Channel:
             LOG.debug("%s: cannot connect to %s: %s", self.name, self._path, error)
             self._schedule_retry(RETRY_SECONDS)
             return
-        sock.setblocking(False)
         self._sock = sock
+        self._writer = SocketWriter(sock, self._on_write_error)  # Non-blocking from here.
         self._frames.reset()
         self._stream.clear()
         self._got_xon = False
@@ -152,6 +154,9 @@ class Channel:
         if self._watch_id:
             GLib.source_remove(self._watch_id)
             self._watch_id = 0
+        if self._writer is not None:
+            self._writer.close()
+            self._writer = None
         if self._sock is not None:
             self._sock.close()
             self._sock = None
@@ -177,17 +182,13 @@ class Channel:
     # Output
 
     def _send_payload(self, payload: bytes) -> bool:
-        if self._sock is None:
+        if self._writer is None:
             return False
-        try:
-            self._sock.setblocking(True)
-            self._sock.sendall(encode_frame(payload))
-            self._sock.setblocking(False)
-        except OSError as error:
-            LOG.warning("%s: write failed: %s", self.name, error)
-            self._close()
-            return False
-        return True
+        return self._writer.write(encode_frame(payload))
+
+    def _on_write_error(self, reason: str) -> None:
+        LOG.warning("%s: write failed: %s", self.name, reason)
+        self._close()
 
     def send(self, message_type: str, **fields: object) -> bool:
         """Send one JSON message; only once the channel is ready."""

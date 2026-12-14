@@ -20,6 +20,11 @@ SETTING_ATTRIBUTE_PREFIX = "setting_"
 AVAILABLE_VALUES_PREFIX = "available"
 AVAILABLE_VALUES_SUFFIX = "s"
 
+# The kinds of NVDA driver settings, as the server describes them.
+KIND_NUMERIC = "numeric"
+KIND_BOOLEAN = "boolean"
+KIND_STRING = "string"
+
 SETTING_VOICE = "voice"
 SETTING_RATE = "rate"
 SETTING_PITCH = "pitch"

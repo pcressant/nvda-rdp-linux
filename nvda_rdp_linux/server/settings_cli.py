@@ -22,6 +22,7 @@ import sys
 from typing import Any
 
 from .. import __version__
+from ..common.settings import KIND_BOOLEAN, KIND_NUMERIC
 from .paths import settings_socket_path
 
 TIMEOUT_SECONDS = 10
@@ -50,7 +51,7 @@ def format_value(setting: dict[str, Any]) -> str:
     value = setting.get("value")
     if value is None:
         return "unknown"
-    if setting.get("type") == "boolean":
+    if setting.get("type") == KIND_BOOLEAN:
         return "on" if value else "off"
     if setting.get("valueName") and setting["valueName"] != value:
         return f"{value}, {setting['valueName']}"
@@ -59,9 +60,9 @@ def format_value(setting: dict[str, Any]) -> str:
 
 def format_setting(setting: dict[str, Any]) -> str:
     line = f"{setting['id']}: {format_value(setting)} ({setting['name']}"
-    if setting.get("type") == "numeric":
+    if setting.get("type") == KIND_NUMERIC:
         line += f", {setting['min']} to {setting['max']}"
-    elif setting.get("type") == "boolean":
+    elif setting.get("type") == KIND_BOOLEAN:
         line += ", on or off"
     return line + ")"
 

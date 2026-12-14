@@ -37,6 +37,9 @@ from ..common.rdaccess import (
     is_int,
 )
 from ..common.settings import (
+    KIND_BOOLEAN,
+    KIND_NUMERIC,
+    KIND_STRING,
     available_values_attribute,
     is_available_values_attribute,
     setting_attribute,
@@ -48,9 +51,6 @@ LOG = logging.getLogger(__name__)
 
 REFRESH_TIMEOUT_MS = 1500
 
-KIND_NUMERIC = "numeric"
-KIND_BOOLEAN = "boolean"
-KIND_STRING = "string"
 _KINDS = {
     "NumericDriverSetting": KIND_NUMERIC,
     "BooleanDriverSetting": KIND_BOOLEAN,

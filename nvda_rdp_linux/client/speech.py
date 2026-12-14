@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..common import settings
-from ..common.language import nvda_language, speechd_language
+from ..common.language import DEFAULT_LANGUAGE, nvda_language, speechd_language
 from ..common.speech import DEFAULT_PROSODY, Prosody
 
 LOG = logging.getLogger(__name__)
@@ -77,7 +77,7 @@ class SpeechDispatcherOutput:
     def __init__(
         self,
         *,
-        language: str = "fr",
+        language: str = DEFAULT_LANGUAGE,
         orca_rate: int = DEFAULT_ORCA_RATE,
         output_module: str = DEFAULT_OUTPUT_MODULE,
         pitch: int = DEFAULT_PITCH,

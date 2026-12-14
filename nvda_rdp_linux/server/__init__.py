@@ -11,7 +11,8 @@ showing braille through NVDA on the RDP client machine.
 * ``driver_settings``: the client's synthesizer and display settings, offered
   to ``nvda-rdp-settings`` (``settings_cli``) by ``settings_service``;
 * ``orca_dbus``: Orca's public D-Bus service; ``paths``: the session's files;
-  ``glib_loop``: logging and main loop of the server programs.
+  ``glib_loop``: logging and main loop of the server programs;
+  ``socket_writer``: writes that never block the main loop.
 
 Imported from the study draft-nvda-orca-rdp at faae513 (experiments 03 to
 13), then ported onto ``common``.

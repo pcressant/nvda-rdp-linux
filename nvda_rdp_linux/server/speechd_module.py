@@ -118,6 +118,17 @@ _BEGIN_TIMEOUT_MS = 2000
 # A pause waits this long for the next mark, then stops where NVDA is.
 _PAUSE_TIMEOUT_MS = 1500
 _PAUSE_MARK_PREFIX = "__spd_"
+
+# Module commands followed by a block of lines ending with ".", and their replies.
+_BLOCK_COMMANDS = {
+    "SPEAK": "202 OK RECEIVING MESSAGE",
+    "CHAR": "202 OK RECEIVING MESSAGE",
+    "KEY": "202 OK RECEIVING MESSAGE",
+    "SOUND_ICON": "202 OK RECEIVING MESSAGE",
+    "SET": "203 OK RECEIVING SETTINGS",
+    "AUDIO": "207 OK RECEIVING AUDIO SETTINGS",
+    "LOGLEVEL": "207 OK RECEIVING LOGLEVEL SETTINGS",
+}
 # NVDA's sounds (source/waves), played by their path relative to NVDA's directory.
 NVDA_WAVES = (
     "browseMode",
@@ -162,12 +173,7 @@ def parse_ssml(text: str) -> list[tuple[str, Any]]:
     ``("lang", None)`` goes back to the message's own language.
     """
     items: list[tuple[str, Any]] = []
-    # Open elements: (name, the language they set, or None).
-    stack: list[tuple[str, str | None]] = []
-
-    def language() -> str | None:
-        return next((lang for _name, lang in reversed(stack) if lang), None)
-
+    languages = _OpenElements()
     pos = 0
     for match in _MARK_OR_TAG.finditer(text):
         if match.start() > pos:
@@ -175,37 +181,52 @@ def parse_ssml(text: str) -> list[tuple[str, Any]]:
         pos = match.end()
         if match.group(1) is not None:
             items.append(("mark", match.group(1)))
-            continue
-        name = match.group(3)
-        if name is None:
-            continue
-        name = name.lower()
-        rest = match.group(4) or ""
-        attributes = {
-            key.lower(): html.unescape(double or single)
-            for key, double, single in _ATTRIBUTE.findall(rest)
-        }
-        if match.group(2):  # Closing tag.
-            if not any(open_name == name for open_name, _lang in stack):
-                continue
-            before = language()
-            while stack and stack.pop()[0] != name:
-                pass
-            if language() != before:
-                items.append(("lang", language()))
-        elif name == "break":
-            time = break_time(attributes.get("time"))
-            if time is not None:
-                items.append(("break", time))
-        elif not rest.rstrip().endswith("/"):
-            lang = attributes.get("xml:lang") if name != "speak" else None
-            before = language()
-            stack.append((name, lang or None))
-            if language() != before:
-                items.append(("lang", language()))
+        elif match.group(3) is not None:
+            items += _tag_items(languages, match)
     if pos < len(text):
         items.append(("text", html.unescape(text[pos:])))
     return items
+
+
+class _OpenElements:
+    """The SSML elements open at a point of the text, and the language they set."""
+
+    def __init__(self) -> None:
+        # (name, the language the element sets, or None)
+        self._stack: list[tuple[str, str | None]] = []
+
+    def language(self) -> str | None:
+        return next((lang for _name, lang in reversed(self._stack) if lang), None)
+
+    def open(self, name: str, lang: str | None) -> None:
+        self._stack.append((name, lang))
+
+    def close(self, name: str) -> None:
+        """Close ``name`` and the elements left open inside it."""
+        if any(open_name == name for open_name, _lang in self._stack):
+            while self._stack and self._stack.pop()[0] != name:
+                pass
+
+
+def _tag_items(languages: _OpenElements, match: re.Match[str]) -> list[tuple[str, Any]]:
+    """The items of the tag ``match`` found; updates ``languages``."""
+    name = match.group(3).lower()
+    rest = match.group(4) or ""
+    attributes = {
+        key.lower(): html.unescape(double or single)
+        for key, double, single in _ATTRIBUTE.findall(rest)
+    }
+    before = languages.language()
+    if match.group(2):  # Closing tag.
+        languages.close(name)
+    elif name == "break":
+        time = break_time(attributes.get("time"))
+        return [] if time is None else [("break", time)]
+    elif not rest.rstrip().endswith("/"):
+        lang = attributes.get("xml:lang") if name != "speak" else None
+        languages.open(name, lang or None)
+    after = languages.language()
+    return [("lang", after)] if after != before else []
 
 
 def voice_names(choices: list[Choice]) -> dict[str, Choice]:
@@ -329,17 +350,11 @@ class Module:
             self._collect, self._lines = None, []
             self._end_block(kind, lines)
             return
-        if line == "INIT":
+        if line in _BLOCK_COMMANDS:
+            self._collect = line
+            self._out(_BLOCK_COMMANDS[line])
+        elif line == "INIT":
             self._out("299-nvda-rdp: speech through NVDA over RDP\n299 OK LOADED SUCCESSFULLY")
-        elif line in ("SPEAK", "CHAR", "KEY", "SOUND_ICON"):
-            self._collect = line
-            self._out("202 OK RECEIVING MESSAGE")
-        elif line == "SET":
-            self._collect = line
-            self._out("203 OK RECEIVING SETTINGS")
-        elif line in ("AUDIO", "LOGLEVEL"):
-            self._collect = line
-            self._out(f"207 OK RECEIVING {line} SETTINGS")
         elif line == "STOP":
             self._stop(703, "STOP")
         elif line == "PAUSE":
@@ -536,17 +551,20 @@ class Module:
         current = self._current
         if current is None or current.via != "nvda":
             return
-        if not index:
+        if index:
+            self._on_index(current, index)
+        elif current.began:
             # Index 0: end of a sequence or cancel on the client side.  After the
             # end index it is redundant; before the current message began it
             # belongs to an earlier, cancelled message.  Otherwise NVDA cancelled
             # this message itself (a key pressed on the client, a synthesizer
             # change): report it, or Speech Dispatcher would wait for its end.
-            if current.began:
-                LOG.debug("NVDA cancelled %d-%d", current.begin, current.end)
-                self._current = None
-                self._out("703 STOP")
-            return
+            LOG.debug("NVDA cancelled %d-%d", current.begin, current.end)
+            self._current = None
+            self._out("703 STOP")
+
+    def _on_index(self, current: _Message, index: object) -> None:
+        """NVDA reached ``index`` of the message being spoken."""
         if index == current.begin:
             current.began = True
             if current.capital:

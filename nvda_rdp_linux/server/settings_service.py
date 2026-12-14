@@ -31,7 +31,8 @@ from typing import Any
 
 from gi.repository import GLib
 
-from .driver_settings import KIND_BOOLEAN, KIND_NUMERIC, Choice, DriverSettings, Setting
+from ..common.settings import KIND_BOOLEAN, KIND_NUMERIC
+from .driver_settings import Choice, DriverSettings, Setting
 from .paths import settings_socket_path
 
 LOG = logging.getLogger(__name__)
@@ -76,24 +77,37 @@ def describe_choice(choice: Choice) -> dict[str, Any]:
 def convert(setting: Setting, text: str, choices: list[Choice] | None) -> object:
     """The value to send for ``text``, or SettingsError."""
     if setting.kind == KIND_NUMERIC:
-        try:
-            number = int(text)
-        except ValueError:
-            raise SettingsError("invalid-value", f"{setting.id} needs a whole number") from None
-        if not setting.min <= number <= setting.max:
-            raise SettingsError(
-                "invalid-value", f"{setting.id} goes from {setting.min} to {setting.max}"
-            )
-        return number
+        return _convert_number(setting, text)
     if setting.kind == KIND_BOOLEAN:
-        word = text.casefold()
-        if word in TRUE_WORDS:
-            return True
-        if word in FALSE_WORDS:
-            return False
-        raise SettingsError("invalid-value", f"{setting.id} is on or off")
+        return _convert_boolean(setting, text)
     if choices is None:
         raise _values_unknown(setting)
+    return _convert_choice(setting, text, choices)
+
+
+def _convert_number(setting: Setting, text: str) -> int:
+    try:
+        number = int(text)
+    except ValueError:
+        raise SettingsError("invalid-value", f"{setting.id} needs a whole number") from None
+    if not setting.min <= number <= setting.max:
+        raise SettingsError(
+            "invalid-value", f"{setting.id} goes from {setting.min} to {setting.max}"
+        )
+    return number
+
+
+def _convert_boolean(setting: Setting, text: str) -> bool:
+    word = text.casefold()
+    if word in TRUE_WORDS:
+        return True
+    if word in FALSE_WORDS:
+        return False
+    raise SettingsError("invalid-value", f"{setting.id} is on or off")
+
+
+def _convert_choice(setting: Setting, text: str, choices: list[Choice]) -> str:
+    """A choice's id, given its id or, case ignored, its name."""
     for choice in choices:
         if text == choice.id:
             return choice.id
@@ -115,7 +129,7 @@ class SettingsService:
         os.makedirs(os.path.dirname(self._path), mode=0o700, exist_ok=True)
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self._path)
-        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             listener.bind(self._path)
             os.chmod(self._path, 0o600)
@@ -223,22 +237,25 @@ class SettingsService:
         if command == "get":
             return {"setting": self._describe(setting)}
         if command == "values":
-            if setting.kind in (KIND_NUMERIC, KIND_BOOLEAN):
-                kind = "a number" if setting.kind == KIND_NUMERIC else "on or off"
-                raise SettingsError(
-                    "no-values", f"{setting.id} has no list of values: it is {kind}"
-                )
-            choices = self._settings.choices(setting.id)
-            if choices is None:
-                raise _values_unknown(setting)
-            return {"values": [describe_choice(c) for c in choices]}
-        text = request.get("value")
+            return {"values": [describe_choice(c) for c in self._choices(setting)]}
+        self._set(setting, request.get("value"))
+        return {"setting": self._describe(setting)}
+
+    def _choices(self, setting: Setting) -> list[Choice]:
+        if setting.kind in (KIND_NUMERIC, KIND_BOOLEAN):
+            kind = "a number" if setting.kind == KIND_NUMERIC else "on or off"
+            raise SettingsError("no-values", f"{setting.id} has no list of values: it is {kind}")
+        choices = self._settings.choices(setting.id)
+        if choices is None:
+            raise _values_unknown(setting)
+        return choices
+
+    def _set(self, setting: Setting, text: object) -> None:
         if not isinstance(text, str):
             raise SettingsError("invalid-request", "set needs a value")
         value = convert(setting, text, self._settings.choices(setting.id))
         if not self._settings.set(setting.id, value):
             raise self._not_attached()
-        return {"setting": self._describe(setting)}
 
     def _not_attached(self) -> SettingsError:
         return SettingsError("not-attached", f"NVDA is not attached to the {self._channel} channel")

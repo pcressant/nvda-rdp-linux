@@ -10,15 +10,16 @@ import json
 
 import pytest
 
-from nvda_rdp_linux.client.braille import PROTOCOL_VERSION_2_LEGACY as BRAILLE_VERSION
 from nvda_rdp_linux.client.braille import BrailleProtocolSession
-from nvda_rdp_linux.client.protocol import PROTOCOL_VERSION_2_LEGACY as SPEECH_VERSION
 from nvda_rdp_linux.common.rdaccess import (
     CONNECTION_XON,
     MESSAGE_ATTRIBUTE_VALUE,
     encode_json_line,
     legacy_protocol_version_frame,
 )
+
+SPEECH_VERSION = legacy_protocol_version_frame(b"S")
+BRAILLE_VERSION = legacy_protocol_version_frame(b"B")
 
 # What the braille session pushes after its version: its default 40 cells.
 BRAILLE_PUSH = [

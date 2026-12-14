@@ -43,6 +43,9 @@ est la traduction de [CHANGELOG.md](CHANGELOG.md), qui fait référence.
 - Serveur : la connexion au Speech Dispatcher de la session, utilisée quand
   NVDA n'est pas attaché, est fermée quand elle échoue au lieu de rester
   ouverte.
+- Serveur : un pair qui ne lit plus (le canal de GNOME Remote Desktop, un
+  client BrlAPI) ne bloque plus le serveur de parole ou de braille ; ce qu'il
+  ne prend pas attend, et au-delà de 1 Mio le serveur coupe la connexion.
 
 ### Retiré
 

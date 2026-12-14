@@ -1,6 +1,6 @@
 import pytest
 
-from nvda_rdp_linux.client.language import system_language
+from nvda_rdp_linux.common.language import system_language
 
 
 @pytest.mark.parametrize(

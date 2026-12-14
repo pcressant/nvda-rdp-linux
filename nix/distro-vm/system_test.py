@@ -57,6 +57,11 @@ class Distribution:
     client_tools: tuple[str, ...] = ()
     """Packages of the distribution the client test needs (Xvfb, xdotool)."""
 
+    @property
+    def packages(self) -> tuple[str, ...]:
+        """The packages this project builds for the distribution."""
+        return (self.common, self.plugin, self.client, self.server)
+
     def package_glob(self, package: str) -> str:
         raise NotImplementedError
 
@@ -64,7 +69,7 @@ class Distribution:
         """Bring the system up to date and install these packages."""
         raise NotImplementedError
 
-    def install_files(self, vm: distro_vm.VM, packages: list[str]) -> None:
+    def install_files(self, vm: distro_vm.VM) -> None:
         """Install the package files of PACKAGES_DIRECTORY, with their dependencies."""
         raise NotImplementedError
 
@@ -94,7 +99,7 @@ def package_files(
 
 def install(distribution: Distribution, vm: distro_vm.VM, dist: Path, *names: str) -> None:
     vm.put_tree(package_files(distribution, dist, *names), PACKAGES_DIRECTORY)
-    distribution.install_files(vm, list(names))
+    distribution.install_files(vm)
     vm.log.line("installed files must match their packages")
     distribution.verify(vm, list(names))
 

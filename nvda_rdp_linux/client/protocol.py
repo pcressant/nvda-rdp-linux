@@ -13,11 +13,12 @@ import functools
 import logging
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from ..common import settings
-from ..common.rdaccess import is_int, is_number, legacy_protocol_version_frame
+from ..common.language import DEFAULT_LANGUAGE
+from ..common.rdaccess import is_int, is_number
 from ..common.speech import (
     ATTRIBUTE_AVAILABLE_LANGUAGES,
     ATTRIBUTE_LANGUAGE,
@@ -49,8 +50,6 @@ from .audio import AudioOutput
 from .session import MISSING, RdAccessSession
 
 LOG = logging.getLogger(__name__)
-
-PROTOCOL_VERSION_2_LEGACY = legacy_protocol_version_frame(DRIVER_TYPE)
 
 SUPPORTED_COMMANDS = tuple(
     sorted(
@@ -170,62 +169,39 @@ class RenderedSequence:
     unattached_indexes: tuple[int, ...] = ()
 
 
-@dataclass
-class _RenderState:
-    character_mode: bool = False
-    language: str | None = None
-    prosody: dict[str, Prosody] = field(
-        default_factory=lambda: dict.fromkeys(PROSODY_COMMANDS.values(), DEFAULT_PROSODY)
-    )
-    break_ms: int = 0
+class _SequenceRenderer:
+    """The state of ``render_sequence`` while it reads a sequence's items."""
 
+    def __init__(self) -> None:
+        self.commands: list[SpeechCommand] = []
+        self.segments: list[SpeechSegment] = []
+        # Indexes before any text.
+        self.leading_indexes: list[int] = []
+        # The text of the segment being built, and its marks (offset, index).
+        self._parts: list[str] = []
+        self._length = 0
+        self._marks: list[tuple[int, int]] = []
+        # The voice state of the next segment.
+        self._character_mode = False
+        self._language: str | None = None
+        self._prosody = dict.fromkeys(PROSODY_COMMANDS.values(), DEFAULT_PROSODY)
+        self._break_ms = 0
+        self._handlers: dict[str, Callable[[str, dict[str, Any]], None]] = {
+            COMMAND_INDEX: self._index,
+            COMMAND_CHARACTER_MODE: self._character_mode_command,
+            COMMAND_LANG_CHANGE: self._lang_change,
+            COMMAND_BREAK: self._break,
+            COMMAND_END_UTTERANCE: lambda _name, _parameters: self.flush_text(),
+            COMMAND_PHONEME: self._phoneme,
+            **dict.fromkeys(PROSODY_COMMANDS, self._prosody_command),
+        }
 
-def render_sequence(sequence: object) -> RenderedSequence:
-    """Split an NVDA speech sequence into segments of uniform voice state.
+    # Items
 
-    Items are plain strings or ``[CommandClassName, __dict__]`` pairs, as
-    produced by RDAccess's serializer.  A new segment starts whenever the
-    voice state changes and at each utterance end; indexes are placed inside
-    the segment they occur in (see ``SpeechSegment``).
-    """
-    if not isinstance(sequence, list):
-        raise TypeError("speak.sequence must be a list")
-
-    text_parts: list[str] = []
-    text_length = 0
-    text_marks: list[tuple[int, int]] = []
-    commands: list[SpeechCommand] = []
-    segments: list[SpeechSegment] = []
-    leading_indexes: list[int] = []
-    state = _RenderState()
-
-    def add_text(text: str) -> None:
-        nonlocal text_length
-        text_parts.append(text)
-        text_length += len(text)
-
-    def flush_text() -> None:
-        nonlocal text_length
-        if text_parts:
-            segment = SpeechSegment(
-                "".join(text_parts),
-                state.character_mode,
-                state.language,
-                state.prosody["pitch"],
-                state.prosody["rate"],
-                state.prosody["volume"],
-                break_before_ms=state.break_ms,
-            )
-            segments.append(_place_indexes(segment, text_marks))
-            text_parts.clear()
-            text_marks.clear()
-            text_length = 0
-            state.break_ms = 0
-
-    for item in sequence:
+    def feed(self, item: object) -> None:
         if isinstance(item, str):
-            add_text(item)
-            continue
+            self._add_text(item)
+            return
         if not (
             isinstance(item, list)
             and len(item) == 2
@@ -233,79 +209,119 @@ def render_sequence(sequence: object) -> RenderedSequence:
             and isinstance(item[1], dict)
         ):
             LOG.warning("ignoring unsupported speech sequence item: %r", item)
-            continue
+            return
         command = SpeechCommand(item[0], item[1])
-        commands.append(command)
-        parameters = command.parameters
-        if command.name == COMMAND_INDEX:
-            index = parameters.get("index")
-            if not is_int(index):
-                LOG.warning("ignoring invalid IndexCommand parameters=%s", parameters)
-                continue
-            LOG.debug("received IndexCommand parameters=%s", parameters)
-            if text_parts:
-                text_marks.append((text_length, index))
-            elif segments:
-                last = segments[-1]
-                segments[-1] = replace(last, indexes=(*last.indexes, index))
-            else:
-                leading_indexes.append(index)
-        elif command.name == COMMAND_CHARACTER_MODE:
-            value = parameters.get("state")
-            if not isinstance(value, bool):
-                LOG.warning("ignoring invalid CharacterModeCommand parameters=%s", parameters)
-                continue
-            flush_text()
-            state.character_mode = value
-            LOG.debug("received CharacterModeCommand state=%s", value)
-        elif command.name == COMMAND_LANG_CHANGE:
-            lang = parameters.get("lang")
-            if lang is not None and not isinstance(lang, str):
-                LOG.warning("ignoring invalid LangChangeCommand parameters=%s", parameters)
-                continue
-            flush_text()
-            state.language = lang or None
-            LOG.debug("received LangChangeCommand lang=%r", lang)
-        elif command.name in PROSODY_COMMANDS:
-            prosody = parse_prosody(parameters)
-            if prosody is None:
-                LOG.warning("ignoring invalid %s parameters=%s", command.name, parameters)
-                continue
-            flush_text()
-            state.prosody[PROSODY_COMMANDS[command.name]] = prosody
-            LOG.debug("received %s %s", command.name, prosody)
-        elif command.name == COMMAND_BREAK:
-            time = parameters.get("time", 0)
-            if not is_number(time) or time < 0:
-                LOG.warning("ignoring invalid BreakCommand parameters=%s", parameters)
-                continue
-            flush_text()
-            state.break_ms = min(MAX_BREAK_MS, state.break_ms + int(time))
-        elif command.name == COMMAND_END_UTTERANCE:
-            flush_text()
-        elif command.name == COMMAND_PHONEME:
-            text = parameters.get("text")
-            if isinstance(text, str):
-                add_text(text)
-        else:
+        self.commands.append(command)
+        handler = self._handlers.get(command.name)
+        if handler is None:
             LOG.warning(
                 "ignoring unsupported speech command name=%s parameters=%s",
                 command.name,
-                parameters,
+                command.parameters,
             )
+            return
+        handler(command.name, command.parameters)
 
-    flush_text()
-    if segments:
-        first = segments[0]
-        removed = len(first.text) - len(first.text.lstrip())
-        segments[0] = replace(
-            first,
-            text=first.text[removed:],
-            marks=tuple((offset - removed, index) for offset, index in first.marks),
+    def _add_text(self, text: str) -> None:
+        self._parts.append(text)
+        self._length += len(text)
+
+    def flush_text(self) -> None:
+        """End the segment being built, if it has text."""
+        if not self._parts:
+            return
+        segment = SpeechSegment(
+            "".join(self._parts),
+            self._character_mode,
+            self._language,
+            self._prosody["pitch"],
+            self._prosody["rate"],
+            self._prosody["volume"],
+            break_before_ms=self._break_ms,
         )
-        last = segments[-1]
-        segments[-1] = replace(last, text=last.text.rstrip())
+        self.segments.append(_place_indexes(segment, self._marks))
+        self._parts.clear()
+        self._marks.clear()
+        self._length = 0
+        self._break_ms = 0
 
+    # Commands
+
+    def _index(self, _name: str, parameters: dict[str, Any]) -> None:
+        index = parameters.get("index")
+        if not is_int(index):
+            LOG.warning("ignoring invalid IndexCommand parameters=%s", parameters)
+            return
+        LOG.debug("received IndexCommand parameters=%s", parameters)
+        if self._parts:
+            self._marks.append((self._length, index))
+        elif self.segments:
+            last = self.segments[-1]
+            self.segments[-1] = replace(last, indexes=(*last.indexes, index))
+        else:
+            self.leading_indexes.append(index)
+
+    def _character_mode_command(self, _name: str, parameters: dict[str, Any]) -> None:
+        value = parameters.get("state")
+        if not isinstance(value, bool):
+            LOG.warning("ignoring invalid CharacterModeCommand parameters=%s", parameters)
+            return
+        self.flush_text()
+        self._character_mode = value
+        LOG.debug("received CharacterModeCommand state=%s", value)
+
+    def _lang_change(self, _name: str, parameters: dict[str, Any]) -> None:
+        lang = parameters.get("lang")
+        if lang is not None and not isinstance(lang, str):
+            LOG.warning("ignoring invalid LangChangeCommand parameters=%s", parameters)
+            return
+        self.flush_text()
+        self._language = lang or None
+        LOG.debug("received LangChangeCommand lang=%r", lang)
+
+    def _prosody_command(self, name: str, parameters: dict[str, Any]) -> None:
+        prosody = parse_prosody(parameters)
+        if prosody is None:
+            LOG.warning("ignoring invalid %s parameters=%s", name, parameters)
+            return
+        self.flush_text()
+        self._prosody[PROSODY_COMMANDS[name]] = prosody
+        LOG.debug("received %s %s", name, prosody)
+
+    def _break(self, _name: str, parameters: dict[str, Any]) -> None:
+        time = parameters.get("time", 0)
+        if not is_number(time) or time < 0:
+            LOG.warning("ignoring invalid BreakCommand parameters=%s", parameters)
+            return
+        self.flush_text()
+        self._break_ms = min(MAX_BREAK_MS, self._break_ms + int(time))
+
+    def _phoneme(self, _name: str, parameters: dict[str, Any]) -> None:
+        text = parameters.get("text")
+        if isinstance(text, str):
+            self._add_text(text)
+
+
+def _strip_ends(segments: list[SpeechSegment]) -> None:
+    """Strip the whitespace before the first segment and after the last one."""
+    if not segments:
+        return
+    first = segments[0]
+    removed = len(first.text) - len(first.text.lstrip())
+    segments[0] = replace(
+        first,
+        text=first.text[removed:],
+        marks=tuple((offset - removed, index) for offset, index in first.marks),
+    )
+    last = segments[-1]
+    segments[-1] = replace(last, text=last.text.rstrip())
+
+
+def _drop_empty(
+    segments: list[SpeechSegment], leading_indexes: list[int]
+) -> tuple[list[SpeechSegment], list[int]]:
+    """The segments with text, the indexes of the others moved to their
+    neighbours; and the indexes left without any text."""
     kept: list[SpeechSegment] = []
     pending = list(leading_indexes)
     for segment in segments:
@@ -318,12 +334,30 @@ def render_sequence(sequence: object) -> RenderedSequence:
             kept[-1] = replace(kept[-1], indexes=(*kept[-1].indexes, *segment.all_indexes))
         else:
             pending.extend(segment.all_indexes)
+    return kept, pending
 
+
+def render_sequence(sequence: object) -> RenderedSequence:
+    """Split an NVDA speech sequence into segments of uniform voice state.
+
+    Items are plain strings or ``[CommandClassName, __dict__]`` pairs, as
+    produced by RDAccess's serializer.  A new segment starts whenever the
+    voice state changes and at each utterance end; indexes are placed inside
+    the segment they occur in (see ``SpeechSegment``).
+    """
+    if not isinstance(sequence, list):
+        raise TypeError("speak.sequence must be a list")
+    renderer = _SequenceRenderer()
+    for item in sequence:
+        renderer.feed(item)
+    renderer.flush_text()
+    _strip_ends(renderer.segments)
+    kept, unattached = _drop_empty(renderer.segments, renderer.leading_indexes)
     return RenderedSequence(
         "".join(segment.text for segment in kept).strip(),
-        tuple(commands),
+        tuple(renderer.commands),
         tuple(kept),
-        tuple(pending),
+        tuple(unattached),
     )
 
 
@@ -337,7 +371,7 @@ class ProtocolSession(RdAccessSession):
         output: SpeechOutput,
         *,
         send: Callable[[bytes], None] | None = None,
-        language: str = "fr",
+        language: str = DEFAULT_LANGUAGE,
         audio: AudioOutput | None = None,
         pitch_change: int = 0,
         enable_pause: bool = False,
@@ -373,29 +407,35 @@ class ProtocolSession(RdAccessSession):
             self._output.cancel()
             self._send_reached_indexes((), done=True)
         elif message_type == MESSAGE_PAUSE_SPEECH:
-            switch = message.get("switch")
-            if not isinstance(switch, bool):
-                LOG.error("invalid pause_speech switch=%r", switch)
-            elif self._enable_pause:
-                LOG.debug("pausing local speech switch=%s", switch)
-                self._output.pause(switch)
-            else:
-                LOG.debug("ignoring unsupported pause_speech switch=%s", switch)
+            self._pause(message)
         elif message_type == MESSAGE_TONE:
             self._tone(message)
         elif message_type == MESSAGE_WAVE:
-            file_name = message.get("fileName")
-            if not isinstance(file_name, str):
-                LOG.error("invalid wave message: %r", message)
-            elif self._muted:
-                LOG.debug("ignoring wave fileName=%r while muted", file_name)
-            elif self._audio is None:
-                LOG.debug("ignoring wave fileName=%r without audio output", file_name)
-            else:
-                self._audio.wave(file_name)
+            self._wave(message)
         else:
             return False
         return True
+
+    def _pause(self, message: dict[str, Any]) -> None:
+        switch = message.get("switch")
+        if not isinstance(switch, bool):
+            LOG.error("invalid pause_speech switch=%r", switch)
+        elif self._enable_pause:
+            LOG.debug("pausing local speech switch=%s", switch)
+            self._output.pause(switch)
+        else:
+            LOG.debug("ignoring unsupported pause_speech switch=%s", switch)
+
+    def _wave(self, message: dict[str, Any]) -> None:
+        file_name = message.get("fileName")
+        if not isinstance(file_name, str):
+            LOG.error("invalid wave message: %r", message)
+        elif self._muted:
+            LOG.debug("ignoring wave fileName=%r while muted", file_name)
+        elif self._audio is None:
+            LOG.debug("ignoring wave fileName=%r without audio output", file_name)
+        else:
+            self._audio.wave(file_name)
 
     def set_muted(self, muted: bool) -> None:
         """Mute or unmute the remote speech, beeps and sounds.
@@ -513,20 +553,26 @@ class ProtocolSession(RdAccessSession):
             return self._output.available_languages()
         setting_id = settings.setting_id_from_attribute(attribute)
         if setting_id is not None:
-            if not self._settings_management:
-                return None
-            try:
-                return self._output.get_setting(setting_id)
-            except KeyError:
-                return MISSING
+            return self._setting_value(setting_id)
         if settings.is_available_values_attribute(attribute):
-            if not self._settings_management:
-                return {}
-            # The voice is the only setting with a list of values.
-            if attribute == settings.available_values_attribute(settings.SETTING_VOICE):
-                return self._output.available_values(settings.SETTING_VOICE)
-            return MISSING
+            return self._available_values(attribute)
         return super()._attribute_value(attribute)
+
+    def _setting_value(self, setting_id: str) -> object:
+        if not self._settings_management:
+            return None
+        try:
+            return self._output.get_setting(setting_id)
+        except KeyError:
+            return MISSING
+
+    def _available_values(self, attribute: str) -> object:
+        if not self._settings_management:
+            return {}
+        # The voice is the only setting with a list of values.
+        if attribute == settings.available_values_attribute(settings.SETTING_VOICE):
+            return self._output.available_values(settings.SETTING_VOICE)
+        return MISSING
 
     def _supported_settings(self) -> list[object]:
         if not self._settings_management:

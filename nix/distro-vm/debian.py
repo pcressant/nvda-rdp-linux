@@ -50,7 +50,7 @@ class Debian(system_test.Distribution):
             vm.run(f"{APT} install {' '.join(packages)} >/dev/null")
         vm.run("cat /etc/debian_version; uname -r; dpkg-query -W python3 libfreerdp3-3 || true")
 
-    def install_files(self, vm: distro_vm.VM, packages: list[str]) -> None:
+    def install_files(self, vm: distro_vm.VM) -> None:
         vm.run(f"{APT} install {system_test.PACKAGES_DIRECTORY}/*.deb >/dev/null")
 
     def verify(self, vm: distro_vm.VM, packages: list[str]) -> None:
@@ -71,7 +71,6 @@ class Debian(system_test.Distribution):
 
 
 DEBIAN = Debian()
-PACKAGES = (DEBIAN.common, DEBIAN.plugin, DEBIAN.client, DEBIAN.server)
 
 
 def build(repository: Path, log: distro_vm.Log) -> None:
@@ -94,14 +93,14 @@ def build(repository: Path, log: distro_vm.Log) -> None:
         vm.run(f"cd {SOURCE} && dpkg-buildpackage -us -uc 2>&1", timeout=3600)
         vm.log.line("lintian (tags are for review, not errors)")
         vm.run(f"cd {BUILD} && lintian --info --display-info --pedantic *.changes; true")
-        for package in PACKAGES:
+        for package in DEBIAN.packages:
             vm.run(f"dpkg-deb --info {BUILD}/{DEBIAN.package_glob(package)}")
             vm.run(
                 f"dpkg-deb --contents {BUILD}/{DEBIAN.package_glob(package)}"
                 " | awk '{print $6, $7, $8}' | grep -v '/$'"
             )
         distro_vm.fetch_packages(
-            vm, "build/*.deb", dist, {p: DEBIAN.package_glob(p) for p in PACKAGES}
+            vm, "build/*.deb", dist, {p: DEBIAN.package_glob(p) for p in DEBIAN.packages}
         )
 
 

@@ -235,16 +235,7 @@ def main(argv: list[str] | None = None) -> None:
     signal.signal(signal.SIGTERM, _stop)
 
     audio = AudioOutput(waves_dir=args.nvda_waves_dir, player=shlex.split(args.audio_player))
-    speech_output = None
-    if not args.no_speech:
-        try:
-            speech_output = SpeechDispatcherOutput(
-                language=args.language,
-                orca_rate=args.rate,
-                output_module=args.output_module,
-            )
-        except Exception:
-            LOG.exception("cannot connect to Speech Dispatcher; speech channel disabled")
+    speech_output = None if args.no_speech else _open_speech_output(args)
     speak = speech_output.speak if speech_output is not None else None
 
     with contextlib.ExitStack() as stack:
@@ -261,7 +252,6 @@ def main(argv: list[str] | None = None) -> None:
             threads.append(
                 _speech_channel(args, stack, speech_output, audio, on_caps_lock, remote_speech)
             )
-        stop_speech_on_blur = speech_output is not None and not args.keep_speech_on_blur
 
         display = None
         if not args.no_braille:
@@ -275,64 +265,109 @@ def main(argv: list[str] | None = None) -> None:
             thread, braille = _braille_channel(args, stack, display, speak, audio, on_caps_lock)
             threads.append(thread)
             if display is not None:
-
-                def forward_gesture(gesture: BrailleGesture) -> None:
-                    session = braille.session
-                    if session is not None:
-                        session.send_gesture(gesture)
-
-                def push_dimensions() -> None:
-                    session = braille.session
-                    if session is not None:
-                        session.push_dimensions()
-
-                if not args.no_braille_input:
-                    display.enable_input(forward_gesture)
-                display.on_dimensions_changed = push_dimensions
-                display.start()
+                _start_display(display, braille, braille_input=not args.no_braille_input)
 
         silencer = None
         if speech_output is not None and not args.keep_local_speech_on_focus:
             silencer = LocalSpeechSilencer(speech_output)
             stack.callback(silencer.close)
 
-        if (
-            display is not None
-            or caps_lock is not None
-            or stop_speech_on_blur
-            or silencer is not None
-        ):
-
-            def on_focus_changed(active: bool) -> None:
-                if display is not None:
-                    display.set_active(active)
-                if caps_lock is not None:
-                    caps_lock.set_remote_focused(active)
-                # Silenced before the remote speech is unmuted: the remote
-                # NVDA has nothing queued yet and is not cut.
-                if silencer is not None:
-                    silencer.focus_changed(active)
-                if stop_speech_on_blur:
-                    remote_speech.set_muted(not active)
-
-            focus_tracker = AtSpiFocusTracker(
-                on_focus_changed,
-                application_patterns=tuple(args.focus_application or DEFAULT_FOCUS_APPLICATIONS),
-            )
-            focus_tracker.start()
-            stack.callback(focus_tracker.close)
+        _track_focus(
+            args,
+            stack,
+            display,
+            caps_lock,
+            silencer,
+            remote_speech if speech_output is not None and not args.keep_speech_on_blur else None,
+        )
 
         if not threads:
             LOG.error("no channel could be started")
             return
-        for thread in threads:
-            thread.start()
-        try:
-            while any(thread.is_alive() for thread in threads):
-                for thread in threads:
-                    thread.join(timeout=1)
-        except KeyboardInterrupt:
-            LOG.info("stopping on keyboard interrupt")
+        _run_threads(threads)
+
+
+def _open_speech_output(args: argparse.Namespace) -> SpeechDispatcherOutput | None:
+    try:
+        return SpeechDispatcherOutput(
+            language=args.language,
+            orca_rate=args.rate,
+            output_module=args.output_module,
+        )
+    except Exception:
+        LOG.exception("cannot connect to Speech Dispatcher; speech channel disabled")
+        return None
+
+
+def _start_display(
+    display: ReconnectingBrailleDisplay,
+    braille: _CurrentSession[BrailleProtocolSession],
+    braille_input: bool,
+) -> None:
+    """Connect the display to the braille session of the moment, and start it."""
+
+    def forward_gesture(gesture: BrailleGesture) -> None:
+        session = braille.session
+        if session is not None:
+            session.send_gesture(gesture)
+
+    def push_dimensions() -> None:
+        session = braille.session
+        if session is not None:
+            session.push_dimensions()
+
+    if braille_input:
+        display.enable_input(forward_gesture)
+    display.on_dimensions_changed = push_dimensions
+    display.start()
+
+
+def _track_focus(
+    args: argparse.Namespace,
+    stack: contextlib.ExitStack,
+    display: ReconnectingBrailleDisplay | None,
+    caps_lock: CapsLockSync | None,
+    silencer: LocalSpeechSilencer | None,
+    muted_on_blur: _RemoteSpeech | None,
+) -> None:
+    """Tell everything that follows the RDP client's focus when it changes.
+
+    ``muted_on_blur`` is the remote speech to mute while the client is in the
+    background, if it is to be muted.
+    """
+    if display is None and caps_lock is None and silencer is None and muted_on_blur is None:
+        return
+
+    def on_focus_changed(active: bool) -> None:
+        if display is not None:
+            display.set_active(active)
+        if caps_lock is not None:
+            caps_lock.set_remote_focused(active)
+        # Silenced before the remote speech is unmuted: the remote
+        # NVDA has nothing queued yet and is not cut.
+        if silencer is not None:
+            silencer.focus_changed(active)
+        if muted_on_blur is not None:
+            muted_on_blur.set_muted(not active)
+
+    focus_tracker = AtSpiFocusTracker(
+        on_focus_changed,
+        application_patterns=tuple(args.focus_application or DEFAULT_FOCUS_APPLICATIONS),
+    )
+    focus_tracker.start()
+    stack.callback(focus_tracker.close)
+
+
+def _run_threads(threads: list[threading.Thread]) -> None:
+    """Run the channels until they end or the user interrupts."""
+    for thread in threads:
+        thread.start()
+    try:
+        while any(thread.is_alive() for thread in threads):
+            for thread in threads:
+                thread.join(timeout=1)
+    except KeyboardInterrupt:
+        LOG.info("stopping on keyboard interrupt")
 
 
 def _speech_channel(

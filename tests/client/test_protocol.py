@@ -7,12 +7,13 @@ from pathlib import Path
 import pytest
 
 from nvda_rdp_linux.client.protocol import (
-    PROTOCOL_VERSION_2_LEGACY,
     ProtocolSession,
     render_sequence,
 )
-from nvda_rdp_linux.common.rdaccess import CONNECTION_XON
+from nvda_rdp_linux.common.rdaccess import CONNECTION_XON, legacy_protocol_version_frame
 from nvda_rdp_linux.common.speech import Prosody
+
+PROTOCOL_VERSION_2_LEGACY = legacy_protocol_version_frame(b"S")
 
 FIXTURES = (
     Path(__file__).parents[1] / "fixtures" / "rdaccess-v2-2da84e8496519cf23614c0cfb3ace61ee0f9cd95"
@@ -561,7 +562,7 @@ def test_settings_are_hidden_without_settings_management() -> None:
 
 
 def test_settings_management_reads_and_writes_settings() -> None:
-    session, output, sent = connected_session(settings_management=True)
+    session, output, sent = connected_session(settings_management=True, language="fr")
     for attribute in ("supportedSettings", "setting_rate", "setting_voice", "availableVoices"):
         session.feed(json.dumps({"attribute": attribute, "type": "attribute_request"}).encode())
         session.feed(b"\n")

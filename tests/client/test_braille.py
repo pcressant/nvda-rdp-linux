@@ -3,12 +3,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from nvda_rdp_linux.client.braille import PROTOCOL_VERSION_2_LEGACY, BrailleProtocolSession
+from nvda_rdp_linux.client.braille import BrailleProtocolSession
 from nvda_rdp_linux.common.rdaccess import (
     CONNECTION_XON,
     MESSAGE_ATTRIBUTE_VALUE,
     encode_json_line,
+    legacy_protocol_version_frame,
 )
+
+PROTOCOL_VERSION_2_LEGACY = legacy_protocol_version_frame(b"B")
 
 FIXTURES = (
     Path(__file__).parents[1] / "fixtures" / "rdaccess-v2-2da84e8496519cf23614c0cfb3ace61ee0f9cd95"

@@ -9,7 +9,6 @@ import pytest
 from nvda_rdp_linux.common.rdaccess import (
     InvalidBytes,
     InvalidLegacyAttribute,
-    JsonLineDecoder,
     LegacyFrame,
     StreamDecoder,
     encode_json_line,
@@ -74,38 +73,14 @@ def test_json_line_keeps_non_ascii_escaped() -> None:
     assert encode_json_line("display", text="é") == b'{"text": "\\u00e9", "type": "display"}\n'
 
 
-def test_complete_real_json_line() -> None:
-    decoder = JsonLineDecoder()
-    messages = decoder.feed(fixture_bytes("first-speak-v2-jsonl.hex"))
-    assert messages[0]["type"] == "speak"
-
-
 def test_fragmented_utf8_json_line() -> None:
-    decoder = JsonLineDecoder()
+    decoder = StreamDecoder(b"S")
     encoded = '{"type":"speak","sequence":["fenêtre"]}\n'.encode()
     split = encoded.index("ê".encode()) + 1
-    assert decoder.feed(encoded[:split]) == []
-    assert decoder.feed(encoded[split:])[0]["sequence"] == ["fenêtre"]
-
-
-def test_multiple_lines_in_one_block() -> None:
-    decoder = JsonLineDecoder()
-    block = b'{"type":"cancel"}\n{"type":"unknown"}\n'
-    assert [message["type"] for message in decoder.feed(block)] == [
-        "cancel",
-        "unknown",
-    ]
-
-
-def test_incomplete_json_is_buffered() -> None:
-    decoder = JsonLineDecoder()
-    assert decoder.feed(b'{"type":"speak"') == []
-    assert decoder.feed(b',"sequence":["ok"]}\n')[0]["type"] == "speak"
-
-
-def test_invalid_complete_json_is_ignored(caplog: pytest.LogCaptureFixture) -> None:
-    assert JsonLineDecoder().feed(b"{invalid}\n") == []
-    assert "invalid RDAccess JSON line" in caplog.text
+    decoder.feed(encoded[:split])
+    assert drain(decoder) == []
+    decoder.feed(encoded[split:])
+    assert drain(decoder)[0]["sequence"] == ["fenêtre"]
 
 
 # Mixed stream

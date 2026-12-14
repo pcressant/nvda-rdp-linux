@@ -149,6 +149,45 @@ class KeyInjector(Protocol):
     def close(self) -> None: ...
 
 
+def _key_identifiers(message: dict[str, Any]) -> list[str]:
+    """The gesture identifiers of a display key, the most specific first."""
+    source, gesture_id = message.get("source"), message.get("id")
+    if not (isinstance(source, str) and isinstance(gesture_id, str) and source and gesture_id):
+        return []
+    prefixes = [f"br({source}):"]
+    model = message.get("model")
+    if isinstance(model, str) and model:
+        prefixes.insert(0, f"br({source}.{model}):")
+    routing_index = message.get("routingIndex")
+    # Routing keys are bound by number too, counted from 1.
+    numbered = (
+        f"{gesture_id}{routing_index + 1}"
+        if "+" not in gesture_id and is_int(routing_index) and routing_index >= 0
+        else None
+    )
+    identifiers = []
+    for prefix in prefixes:
+        if numbered is not None:
+            identifiers.append(prefix + numbered)
+        identifiers.append(prefix + gesture_id)
+    return identifiers
+
+
+def _dots_identifiers(message: dict[str, Any]) -> list[str]:
+    """The gesture identifiers of a braille keyboard chord."""
+    dots = message.get("dots")
+    if not is_int(dots):
+        return []
+    space = bool(message.get("space"))
+    if space and dots:
+        return [dots_gesture(dots, True), GENERIC_SPACE_DOTS]
+    if dots in (DOT7, DOT8, DOT7 | DOT8):
+        return [dots_gesture(dots, False), GENERIC_DOTS]
+    if dots or space:
+        return [GENERIC_DOTS]
+    return []
+
+
 class BrailleInput:
     """Turns ``braille_input`` messages into Orca commands or keys."""
 
@@ -210,32 +249,7 @@ class BrailleInput:
         return set(self._modifiers)
 
     def _lookup(self, message: dict[str, Any]) -> str | None:
-        identifiers = []
-        source, gesture_id = message.get("source"), message.get("id")
-        if isinstance(source, str) and isinstance(gesture_id, str) and source and gesture_id:
-            sources = [f"br({source}):"]
-            model = message.get("model")
-            if isinstance(model, str) and model:
-                sources.insert(0, f"br({source}.{model}):")
-            routing_index = message.get("routingIndex")
-            index_suffix = (
-                str(routing_index + 1)
-                if "+" not in gesture_id and is_int(routing_index) and routing_index >= 0
-                else None
-            )
-            for prefix in sources:
-                if index_suffix is not None:
-                    identifiers.append(f"{prefix}{gesture_id}{index_suffix}")
-                identifiers.append(f"{prefix}{gesture_id}")
-        dots = message.get("dots")
-        if is_int(dots):
-            space = bool(message.get("space"))
-            if space and dots:
-                identifiers += [dots_gesture(dots, True), GENERIC_SPACE_DOTS]
-            elif dots in (DOT7, DOT8, DOT7 | DOT8):
-                identifiers += [dots_gesture(dots, False), GENERIC_DOTS]
-            elif dots or space:
-                identifiers.append(GENERIC_DOTS)
+        identifiers = [*_key_identifiers(message), *_dots_identifiers(message)]
         for identifier in (normalize_gesture(i) for i in identifiers):
             script = self._bindings.get(identifier) or GENERIC_BINDINGS.get(identifier)
             if script and script != "None":
@@ -269,18 +283,16 @@ class BrailleInput:
             return
         # Anything else types the waiting word first.
         self.flush()
+        self._run(script, message, cell, dots)
 
+    def _run(self, script: str | None, message: dict[str, Any], cell: bool, dots: int) -> None:
         routing_index = message.get("routingIndex")
         if script == "braille_routeTo" and is_int(routing_index):
             self._send_orca_command(KEY_CMD_ROUTE, routing_index)
         elif script in NAVIGATION_COMMANDS:
             self._send_orca_command(NAVIGATION_COMMANDS[script], 0)
         elif script and script.startswith("kb:"):
-            keys = script[3:]
-            if self._modifiers:
-                keys = "+".join([*sorted(self._modifiers), keys])
-                self._modifiers.clear()
-            self._press_named(keys)
+            self._press_with_modifiers(script[3:])
         elif script == "braille_eraseLastCell":
             self.injector.press([KEY_NAMES["backspace"]])
         elif script == "braille_enter":
@@ -298,6 +310,13 @@ class BrailleInput:
             LOG.info("NVDA script %s has no equivalent here", script)
         else:
             LOG.debug("no action for %s", script)
+
+    def _press_with_modifiers(self, keys: str) -> None:
+        """Press ``keys`` with the modifiers of the toggles, which are released."""
+        if self._modifiers:
+            keys = "+".join([*sorted(self._modifiers), keys])
+            self._modifiers.clear()
+        self._press_named(keys)
 
     def _press_named(self, keys: str) -> None:
         keysyms = []

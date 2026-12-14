@@ -49,7 +49,7 @@ class Arch(system_test.Distribution):
         # until the server gives up (see run.md).
         vm.run("sudo sed -i '/^[[:space:]]*default_realm/d' /etc/krb5.conf")
 
-    def install_files(self, vm: distro_vm.VM, packages: list[str]) -> None:
+    def install_files(self, vm: distro_vm.VM) -> None:
         vm.run(
             f"sudo pacman -U --noconfirm {system_test.PACKAGES_DIRECTORY}/*.pkg.tar.zst >/dev/null"
         )
@@ -77,7 +77,6 @@ class Arch(system_test.Distribution):
 
 
 ARCH = Arch()
-PACKAGES = (ARCH.common, ARCH.plugin, ARCH.client, ARCH.server)
 
 
 def build(repository: Path, log: distro_vm.Log) -> None:
@@ -111,11 +110,11 @@ def build(repository: Path, log: distro_vm.Log) -> None:
         vm.run(f"diff -u {SOURCE}/packaging/arch/.SRCINFO ~/build/SRCINFO", check=False)
         vm.log.line("namcap (warnings are for review, not errors)")
         vm.run(f"namcap {SOURCE}/packaging/arch/PKGBUILD; namcap ~/build/*.pkg.tar.zst; true")
-        for package in PACKAGES:
+        for package in ARCH.packages:
             vm.run(f"pacman -Qip ~/build/{ARCH.package_glob(package)}")
             vm.run(f"pacman -Qlp ~/build/{ARCH.package_glob(package)} | grep -v '/$'")
         distro_vm.fetch_packages(
-            vm, "build/*.pkg.tar.zst", dist, {p: ARCH.package_glob(p) for p in PACKAGES}
+            vm, "build/*.pkg.tar.zst", dist, {p: ARCH.package_glob(p) for p in ARCH.packages}
         )
     if not srcinfo_matches:
         raise RuntimeError(f".SRCINFO is out of date: the generated one is {dist / 'SRCINFO'}")

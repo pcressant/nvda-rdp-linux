@@ -132,7 +132,7 @@ machine ne sont ni arrêtés ni reconfigurés.
   l'interface D-Bus d'Orca `org.gnome.Orca1.SpeechManager`, sert de
   référence aux commandes relatives de débit, de hauteur et de volume. Un
   message `CHAR` ou `KEY` qui porte un seul caractère est entouré de la
-  `CharacterModeCommand` de NVDA, quand NVDA declare la supporter, pour que
+  `CharacterModeCommand` de NVDA, quand NVDA déclare la supporter, pour que
   le synthétiseur nomme la ponctuation ; le mode caractère laisse les
   espaces muets, donc un caractère blanc est envoyé comme son nom parlé
   dans la langue de l'énoncé

@@ -47,6 +47,12 @@ is [CHANGELOG.fr.md](CHANGELOG.fr.md).
   whitespace, which character mode leaves silent, is sent as its spoken name
   in the utterance's language. Previously both reached the synthesizer raw
   and stayed silent.
+- `nvda-rdp-client`: a single character in NVDA's character mode is sent to
+  Speech Dispatcher as a `CHAR`, as Orca sends a local character, so that
+  Speech Dispatcher names it from its own symbol tables, whatever the
+  output module. Spelling mode, used before, left punctuation to the module:
+  espeak-ng read "●" (a password field) as its character code, and other
+  modules said nothing for ".".
 - Server: a braille key that types a backslash in computer braille is typed,
   no longer dropped.
 - Server: the connection to the session's Speech Dispatcher, used while NVDA

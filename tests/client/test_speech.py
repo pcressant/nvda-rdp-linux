@@ -23,11 +23,30 @@ def test_invalid_orca_rate(rate: int) -> None:
         orca_rate_to_ssip(rate)
 
 
+class FakeConnection:
+    def __init__(self, calls: list[tuple[object, ...]]) -> None:
+        self.calls = calls
+
+    def send_command(self, command: str, *args: object) -> tuple[int, str, tuple[str, ...]]:
+        self.calls.append((command.lower(), *args))
+        return 225, "OK MESSAGE QUEUED", ("42",)
+
+
+class FakeCallbackHandler:
+    def __init__(self) -> None:
+        self.callbacks: dict[int, tuple[object, object]] = {}
+
+    def add_callback(self, msg_id: int, callback: object, event_types: object) -> None:
+        self.callbacks[msg_id] = (callback, event_types)
+
+
 class FakeSSIPClient:
     instance: FakeSSIPClient
 
     def __init__(self, *_args: object, **_kwargs: object) -> None:
         self.calls: list[tuple[object, ...]] = []
+        self._conn = FakeConnection(self.calls)
+        self._callback_handler = FakeCallbackHandler()
         FakeSSIPClient.instance = self
 
     def set_output_module(self, value: str) -> None:
@@ -57,7 +76,7 @@ class FakeSSIPClient:
         self.calls.append(("close",))
 
 
-def test_character_mode_uses_speech_dispatcher_spelling(
+def test_character_mode_spells_longer_text(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("speechd.client.SSIPClient", FakeSSIPClient)
@@ -65,16 +84,60 @@ def test_character_mode_uses_speech_dispatcher_spelling(
     client = FakeSSIPClient.instance
     client.calls.clear()
 
-    output.speak("q", character_mode=True)
+    output.speak("qu", character_mode=True)
     output.speak("normal")
 
     assert client.calls == [
         ("spelling", True),
-        ("speak", "q", None, None),
+        ("speak", "qu", None, None),
         ("spelling", False),
         ("spelling", False),
         ("speak", "normal", None, None),
     ]
+
+
+@pytest.mark.parametrize(
+    ("character", "argument"), [(".", "."), ("●", "●"), (" ", "space"), ("q", "q")]
+)
+def test_single_character_in_character_mode_is_a_char(
+    monkeypatch: pytest.MonkeyPatch, character: str, argument: str
+) -> None:
+    # Speech Dispatcher names a CHAR from its own symbol tables, as for Orca's
+    # local characters; spelling mode would leave "." silent and "●" to the
+    # module, which espeak-ng reads as a character code.
+    monkeypatch.setattr("speechd.client.SSIPClient", FakeSSIPClient)
+    output = SpeechDispatcherOutput()
+    client = FakeSSIPClient.instance
+    client.calls.clear()
+    submitted = output.submitted
+
+    output.speak(character, character_mode=True)
+
+    assert client.calls == [("char", argument)]
+    assert client._callback_handler.callbacks == {}
+    assert output.submitted == submitted + 1
+
+
+def test_char_reports_its_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    from speechd.client import CallbackType
+
+    monkeypatch.setattr("speechd.client.SSIPClient", FakeSSIPClient)
+    output = SpeechDispatcherOutput()
+    client = FakeSSIPClient.instance
+    events: list[str] = []
+
+    output.speak(
+        ".",
+        character_mode=True,
+        on_begin=lambda: events.append("begin"),
+        on_done=lambda: events.append("end"),
+    )
+
+    callback, event_types = client._callback_handler.callbacks[42]
+    assert event_types == (CallbackType.BEGIN, CallbackType.END)
+    callback(CallbackType.BEGIN)
+    callback(CallbackType.END)
+    assert events == ["begin", "end"]
 
 
 def test_speech_dispatcher_end_callback_reports_done(

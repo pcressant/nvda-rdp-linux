@@ -53,9 +53,7 @@ step 6: {"send": "speech", "json": [{"type": "speak", "sequence": [["CharacterMo
   speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
   trace {"src": "ssip", "call": "set_pitch", "args": [20]}
   trace {"src": "ssip", "call": "set_volume", "args": [100]}
-  trace {"src": "ssip", "call": "set_spelling", "args": [true]}
-  trace {"src": "ssip", "call": "speak", "args": ["a", false, null]}
-  trace {"src": "ssip", "call": "set_spelling", "args": [false]}
+  trace {"src": "ssip", "call": "send_command", "args": ["CHAR", "a"]}
   trace {"src": "ssip", "call": "set_spelling", "args": [false]}
   trace {"src": "ssip", "call": "speak", "args": [" mot", true, ["end"]]}
 step 7: {"send": "speech", "json": [{"type": "speak", "sequence": ["avant", ["BreakCommand", {"time": 300}], "après", ["BreakCommand", {"time": 20000}], "fin", ["EndUtteranceCommand", {}], "suite"]}]}

@@ -139,7 +139,9 @@ class SpeechDispatcherOutput:
 
         ``marks`` are (offset in ``text``, name) pairs: the message is then
         sent as SSML with a ``<mark/>`` at each offset, and ``on_mark``
-        receives each name when the synthesizer reaches it.
+        receives each name when the synthesizer reaches it.  A single
+        character in ``character_mode`` is sent as a ``CHAR`` (see ``_char``);
+        longer text in ``character_mode`` is spelled by the output module.
         """
         from speechd.client import CallbackType, DataMode
 
@@ -160,6 +162,11 @@ class SpeechDispatcherOutput:
         self._apply_prosody(settings.SETTING_PITCH, pitch)
         self._apply_prosody(settings.SETTING_RATE, rate)
         self._apply_prosody(settings.SETTING_VOLUME, volume)
+        if character_mode and len(text) == 1:
+            self._submitted += 1
+            self._char(text, callback if handlers else None, tuple(handlers))
+            LOG.debug("Speech Dispatcher accepted char %r", text)
+            return
         self._client.set_spelling(character_mode)
         ssml = bool(marks) and not character_mode
         if ssml:
@@ -182,6 +189,27 @@ class SpeechDispatcherOutput:
             len(marks),
             text,
         )
+
+    def _char(
+        self,
+        character: str,
+        callback: Callable[..., None] | None,
+        event_types: tuple[object, ...],
+    ) -> None:
+        """Send ``character`` as an SSIP ``CHAR``, as Orca does for a local character.
+
+        Speech Dispatcher names a ``CHAR`` from its own character-level symbol
+        tables, whatever the output module, where spelling mode would leave
+        punctuation and symbols to the module (espeak-ng reads "●" as its
+        code).  ``SSIPClient.char`` neither returns the message id nor takes a
+        callback, so the command goes through its connection and the callback
+        is registered as ``SSIPClient.speak`` does.
+        """
+        _code, _message, data = self._client._conn.send_command(
+            "CHAR", character.replace(" ", "space")
+        )
+        if callback is not None:
+            self._client._callback_handler.add_callback(int(data[0]), callback, event_types)
 
     @_locked
     def insert_break(self, milliseconds: int) -> None:

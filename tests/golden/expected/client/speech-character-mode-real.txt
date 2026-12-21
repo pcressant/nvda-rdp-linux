@@ -25,9 +25,8 @@ step 4: {"send": "speech", "fixture": "character-mode-speak-v2-jsonl.hex"}
   trace {"src": "ssip", "call": "set_pitch", "args": [20]}
   trace {"src": "ssip", "call": "set_spelling", "args": [false]}
   trace {"src": "ssip", "call": "speak", "args": ["Quitter  ", false, null]}
-  trace {"src": "ssip", "call": "set_spelling", "args": [true]}
-  trace {"src": "ssip", "call": "speak", "args": ["q", true, ["end"]]}
-  trace {"src": "ssip", "call": "set_spelling", "args": [false]}
+  trace {"src": "ssip", "call": "send_command", "args": ["CHAR", "q"]}
+  trace {"src": "ssip", "call": "add_callback", "args": [1, ["end"]]}
 shutdown:
   trace {"src": "ssip", "call": "set_pitch", "args": [0]}
   trace {"src": "ssip", "call": "set_spelling", "args": [false]}

@@ -46,10 +46,17 @@ est la traduction de [CHANGELOG.md](CHANGELOG.md), qui fait référence.
 
 - Serveur : un seul caractère parlé par NVDA (navigation caractère et
   épellation d'Orca) est entouré de `CharacterModeCommand` quand NVDA
-  declare la supporter, pour que le synthétiseur nomme la ponctuation ; les
+  déclare la supporter, pour que le synthétiseur nomme la ponctuation ; les
   espaces, que le mode caractère laisse muets, sont envoyés comme leur nom
   parlé dans la langue de l'énoncé. Auparavant, les deux arrivaient bruts
   au synthétiseur et restaient muets.
+- `nvda-rdp-client` : un seul caractère en mode caractère de NVDA est envoyé
+  à Speech Dispatcher comme un `CHAR`, comme Orca envoie un caractère local,
+  pour que Speech Dispatcher le nomme d'après ses propres tables de symboles,
+  quel que soit le module de sortie. Le mode épellation, utilisé jusque-là,
+  laissait la ponctuation au module : espeak-ng lisait « ● » (un champ de mot
+  de passe) par son code de caractère, et d'autres modules ne disaient rien
+  pour « . ».
 - Serveur : une touche braille qui tape une barre oblique inversée en braille
   informatique la tape, au lieu de l'ignorer.
 - Serveur : la connexion au Speech Dispatcher de la session, utilisée quand

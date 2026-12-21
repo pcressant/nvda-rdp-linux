@@ -120,7 +120,13 @@ nor reconfigured.
   is not attached, it passes the messages to the session's usual Speech
   Dispatcher, heard through RDP audio. Orca's default voice, read from Orca's
   D-Bus interface `org.gnome.Orca1.SpeechManager`, is the reference of the
-  relative rate, pitch and volume commands.
+  relative rate, pitch and volume commands. A `CHAR` or `KEY` message that
+  carries a single character is wrapped in NVDA's `CharacterModeCommand`,
+  when NVDA reports supporting it, so that the synthesizer names punctuation;
+  character mode leaves whitespace silent, so a whitespace character is sent
+  as its spoken name in the utterance's language
+  (`nvda_rdp_linux/server/character_names.py`, after the whitespace entries
+  of NVDA's symbol dictionaries).
 * `nvda-rdp-brlapi.service`, only in remote sessions: a BrlAPI server
   (`nvda_rdp_linux/server/brlapi_server.py`) on 127.0.0.1, port 4101 plus the
   user's UID, with a fresh key at each start. It presents NVDA's display at
@@ -366,6 +372,8 @@ system journal; read them as root.
   The reference voice is read when NVDA attaches. Orca reads the voice list
   when it asks for it: after a synthesizer change in NVDA, Orca's
   preferences show the new voices once reopened.
+* The spoken names of whitespace characters exist in French and English;
+  other languages fall back to English, as NVDA's symbol processing does.
 * A display size change costs Orca a reconnection of about 2 seconds,
   because Orca reads the size only once. A display that is removed first
   does not: Orca then waits for a size and takes the next display's within

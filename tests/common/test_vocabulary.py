@@ -6,9 +6,11 @@ import pytest
 
 from nvda_rdp_linux.common.braille import BrailleGesture, parse_cells
 from nvda_rdp_linux.common.speech import (
+    COMMAND_CHARACTER_MODE,
     COMMAND_PITCH,
     COMMAND_VOLUME,
     Prosody,
+    character_mode_command,
     is_number,
     parse_prosody,
     prosody_command,
@@ -42,6 +44,19 @@ def test_default_prosody_command_matches_nvda() -> None:
     assert prosody_command(COMMAND_PITCH) == [
         COMMAND_PITCH,
         {"_offset": 0, "_multiplier": 1, "isDefault": True},
+    ]
+
+
+def test_character_mode_command_matches_nvda() -> None:
+    # NVDA's commands.py:163-164 sets state and isDefault = not state; the
+    # captured fixture character-mode-speak-v2-jsonl.hex carries this shape.
+    assert character_mode_command(True) == [
+        COMMAND_CHARACTER_MODE,
+        {"state": True, "isDefault": False},
+    ]
+    assert character_mode_command(False) == [
+        COMMAND_CHARACTER_MODE,
+        {"state": False, "isDefault": True},
     ]
 
 

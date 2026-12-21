@@ -41,6 +41,12 @@ is [CHANGELOG.fr.md](CHANGELOG.fr.md).
 
 ### Fixed
 
+- Server: a single character spoken through NVDA (Orca's character
+  navigation and spelling) is wrapped in `CharacterModeCommand` when NVDA
+  reports supporting it, so that the synthesizer names punctuation;
+  whitespace, which character mode leaves silent, is sent as its spoken name
+  in the utterance's language. Previously both reached the synthesizer raw
+  and stayed silent.
 - Server: a braille key that types a backslash in computer braille is typed,
   no longer dropped.
 - Server: the connection to the session's Speech Dispatcher, used while NVDA

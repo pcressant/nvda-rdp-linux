@@ -87,3 +87,8 @@ def prosody_command(name: str, prosody: Prosody = DEFAULT_PROSODY) -> list[objec
 def lang_change_command(language: str | None) -> list[object]:
     """Encode a ``LangChangeCommand``; None goes back to the synthesizer's language."""
     return [COMMAND_LANG_CHANGE, {"lang": language, "isDefault": language is None}]
+
+
+def character_mode_command(state: bool) -> list[object]:
+    """Encode a ``CharacterModeCommand`` (NVDA's source/speech/commands.py:153-164)."""
+    return [COMMAND_CHARACTER_MODE, {"state": state, "isDefault": not state}]

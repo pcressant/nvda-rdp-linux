@@ -16,6 +16,11 @@ module speaks one message at a time and reports its events:
   handlers/remoteSpeechHandler.py:81-94), and the module turns them into
   701 BEGIN, 700 INDEX MARK and 702 END.  Index 0, sent at the end of every
   sequence and on cancel, is ignored.
+- A ``CHAR`` or ``KEY`` message that carries a single character is spoken in
+  NVDA's character mode (``CharacterModeCommand`` around the text), when NVDA
+  reports supporting it, so that the synthesizer names punctuation.  Character
+  mode leaves whitespace silent, so a whitespace character is sent as its
+  spoken name in the utterance's language instead (``character_names``).
 - NVDA not attached: the message goes to the session's usual Speech
   Dispatcher, as a client, with the same settings; its events are passed on.
 
@@ -82,6 +87,7 @@ from ..common.speech import (
     ATTRIBUTE_SUPPORTED_COMMANDS,
     CHANNEL_NAME,
     COMMAND_BREAK,
+    COMMAND_CHARACTER_MODE,
     COMMAND_INDEX,
     COMMAND_LANG_CHANGE,
     DRIVER_TYPE,
@@ -90,9 +96,11 @@ from ..common.speech import (
     MESSAGE_SPEAK,
     MESSAGE_TONE,
     MESSAGE_WAVE,
+    character_mode_command,
     lang_change_command,
 )
 from .channel import Channel
+from .character_names import whitespace_name
 from .driver_settings import Choice, DriverSettings
 from .grd_channels import GrdChannelDoor
 from .orca_speech import OrcaSpeech
@@ -480,12 +488,36 @@ class Module:
         self._next_index = index + 1 if index < _MAX_INDEX else _FIRST_INDEX
         return index
 
+    def _utterance_language(self, before: list[list[object]]) -> str | None:
+        """The language the text is spoken in: the message's when it changes
+        it, else NVDA's synthesizer language, else the session's."""
+        for command in before:
+            if command[0] == COMMAND_LANG_CHANGE:
+                parameters = command[1]
+                if isinstance(parameters, dict) and parameters.get("lang"):
+                    return parameters["lang"]
+        language = self.channel.attributes.get(ATTRIBUTE_LANGUAGE)
+        if isinstance(language, str) and language:
+            return language
+        return system_language()
+
     def _speak_nvda(self, kind: str, text: str) -> None:
         message = _Message("nvda", begin=self._new_index())
         before, after = self._prosody()
         sequence: list[object] = [_index(message.begin), *before]
-        items = parse_ssml(text) if kind == "SPEAK" else [("text", text)]
         supported = self._supported_commands() or set()
+        if kind in ("CHAR", "KEY") and len(text) == 1:
+            # A character Speech Dispatcher asks to speak as such.  Character
+            # mode lets the synthesizer name punctuation but leaves whitespace
+            # silent, so name the whitespace in the utterance's language and
+            # wrap the rest in character mode, when NVDA supports it.
+            named = whitespace_name(text, self._utterance_language(before))
+            if named is not None:
+                text = named
+        items = parse_ssml(text) if kind == "SPEAK" else [("text", text)]
+        char_mode = (
+            kind in ("CHAR", "KEY") and len(text) == 1 and COMMAND_CHARACTER_MODE in supported
+        )
         # Back from an inner language: the message's, else NVDA's default.
         message_language = next(
             (command for command in before if command[0] == COMMAND_LANG_CHANGE),
@@ -495,7 +527,12 @@ class Module:
         for item_kind, value in items:
             if item_kind == "text":
                 if value:
-                    sequence.append(value)
+                    if char_mode:
+                        sequence.append(character_mode_command(True))
+                        sequence.append(value)
+                        sequence.append(character_mode_command(False))
+                    else:
+                        sequence.append(value)
             elif item_kind == "mark":
                 index = self._new_index()
                 message.marks[index] = value

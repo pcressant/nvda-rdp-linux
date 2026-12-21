@@ -44,6 +44,12 @@ est la traduction de [CHANGELOG.md](CHANGELOG.md), qui fait référence.
 
 ### Corrigé
 
+- Serveur : un seul caractère parlé par NVDA (navigation caractère et
+  épellation d'Orca) est entouré de `CharacterModeCommand` quand NVDA
+  declare la supporter, pour que le synthétiseur nomme la ponctuation ; les
+  espaces, que le mode caractère laisse muets, sont envoyés comme leur nom
+  parlé dans la langue de l'énoncé. Auparavant, les deux arrivaient bruts
+  au synthétiseur et restaient muets.
 - Serveur : une touche braille qui tape une barre oblique inversée en braille
   informatique la tape, au lieu de l'ignorer.
 - Serveur : la connexion au Speech Dispatcher de la session, utilisée quand

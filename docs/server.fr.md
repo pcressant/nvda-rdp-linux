@@ -130,7 +130,14 @@ machine ne sont ni arrêtés ni reconfigurés.
   pas rattaché, il transmet les messages au Speech Dispatcher habituel de la
   session, entendu par l'audio RDP. La voix par défaut d'Orca, lue par
   l'interface D-Bus d'Orca `org.gnome.Orca1.SpeechManager`, sert de
-  référence aux commandes relatives de débit, de hauteur et de volume.
+  référence aux commandes relatives de débit, de hauteur et de volume. Un
+  message `CHAR` ou `KEY` qui porte un seul caractère est entouré de la
+  `CharacterModeCommand` de NVDA, quand NVDA declare la supporter, pour que
+  le synthétiseur nomme la ponctuation ; le mode caractère laisse les
+  espaces muets, donc un caractère blanc est envoyé comme son nom parlé
+  dans la langue de l'énoncé
+  (`nvda_rdp_linux/server/character_names.py`, d'après les entrées
+  d'espaces des dictionnaires de symboles de NVDA).
 * `nvda-rdp-brlapi.service`, seulement dans les sessions à distance : un
   serveur BrlAPI (`nvda_rdp_linux/server/brlapi_server.py`) sur 127.0.0.1,
   port 4101 plus l'UID de l'utilisateur, avec une nouvelle clé à chaque
@@ -394,6 +401,9 @@ peut manquer l'unité d'un processus bref. Les lignes des utilisateurs des
   rattache. Orca lit la liste des voix quand il la demande : après un
   changement de synthétiseur dans NVDA, les préférences d'Orca montrent
   les nouvelles voix une fois rouvertes.
+* Les noms parlés des caractères blancs n'existent qu'en français et en
+  anglais ; les autres langues retombent sur l'anglais, comme le traitement
+  de symboles de NVDA.
 * Un changement de taille de la plage coûte à Orca une reconnexion
   d'environ 2 secondes, car Orca ne lit la taille qu'une fois. Ce n'est pas
   le cas si la plage est d'abord retirée : Orca attend alors une taille et

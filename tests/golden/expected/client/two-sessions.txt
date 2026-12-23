@@ -1,0 +1,142 @@
+# two-sessions.json: Two RDP sessions in one Remmina window: only the session of the selected tab speaks, shows its braille and receives the keys.
+startup:
+  trace {"src": "ssip", "call": "connect", "args": [["nvda-rdp-linux"], {"autospawn": true, "component": "rdaccess"}]}
+  trace {"src": "ssip", "call": "set_output_module", "args": ["espeak-ng"]}
+  trace {"src": "ssip", "call": "set_language", "args": ["fr-FR"]}
+  trace {"src": "ssip", "call": "set_rate", "args": [50]}
+  trace {"src": "atspi", "call": "registerEventListener", "args": ["object:property-change:accessible-name"]}
+  trace {"src": "atspi", "call": "registerEventListener", "args": ["window:activate"]}
+  trace {"src": "atspi", "call": "registerEventListener", "args": ["window:deactivate"]}
+  trace {"src": "brlapi", "call": "connect", "args": []}
+  trace {"src": "brlapi", "call": "enterTtyModeWithPath", "args": []}
+  trace {"src": "brlapi", "call": "setParameter", "args": [1, 0, false, 0]}
+  trace {"src": "brlapi", "call": "ignoreKeys", "args": [1, [0]]}
+step 1: {"wait_trace": {"src": "brlapi", "call": "ignoreKeys"}}
+step 2: {"focus": ["window:activate", "org.remmina.Remmina", "work"]}
+  trace {"src": "atspi", "call": "event", "args": ["window:activate", "org.remmina.Remmina", "work"]}
+  trace {"src": "brlapi", "call": "setParameter", "args": [1, 0, false, 80]}
+step 3: {"connect": "speech"}
+  speech <- {"hex": "11"}
+  speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+step 4: {"send": "speech", "fixture": "server-protocol-version-v1.hex"}
+  speech <- {"hex": "53 40 12 00 60 70 72 6f 74 6f 63 6f 6c 56 65 72 73 69 6f 6e 60 02"}
+  speech <- {"text": "{\"attribute\": \"rdAccessVersion\", \"type\": \"attribute_request\"}\n"}
+  speech <- {"text": "{\"attribute\": \"nvdaVersion\", \"type\": \"attribute_request\"}\n"}
+  speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+step 5: {"send": "speech", "json": [{"type": "protocol_version", "version": 2, "channel": "NVDA-SPEECH"}]}
+  speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+step 6: {"connect": "braille"}
+  braille <- {"hex": "11"}
+  braille <- {"text": "{\"attribute\": \"supportedSettings\", \"value\": [], \"type\": \"attribute_value\"}\n"}
+step 7: {"send": "braille", "fixture": "braille-server-protocol-version-v1.hex"}
+  braille <- {"hex": "42 40 12 00 60 70 72 6f 74 6f 63 6f 6c 56 65 72 73 69 6f 6e 60 02"}
+  braille <- {"text": "{\"attribute\": \"numCells\", \"value\": 40, \"type\": \"attribute_value\"}\n"}
+  braille <- {"text": "{\"attribute\": \"numCols\", \"value\": 40, \"type\": \"attribute_value\"}\n"}
+  braille <- {"text": "{\"attribute\": \"numRows\", \"value\": 1, \"type\": \"attribute_value\"}\n"}
+  braille <- {"text": "{\"attribute\": \"rdAccessVersion\", \"type\": \"attribute_request\"}\n"}
+  braille <- {"text": "{\"attribute\": \"nvdaVersion\", \"type\": \"attribute_request\"}\n"}
+  braille <- {"text": "{\"attribute\": \"supportedSettings\", \"value\": [], \"type\": \"attribute_value\"}\n"}
+step 8: {"send": "braille", "json": [{"type": "protocol_version", "version": 2, "channel": "NVDA-BRAILLE"}]}
+  braille <- {"text": "{\"attribute\": \"supportedSettings\", \"value\": [], \"type\": \"attribute_value\"}\n"}
+step 9: {"send": "braille", "json": [{"type": "display", "cells": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}]}
+  braille <- {"text": "{\"attribute\": \"supportedSettings\", \"value\": [], \"type\": \"attribute_value\"}\n"}
+  trace {"src": "brlapi", "call": "writeDots", "args": ["01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01"]}
+step 10: {"focus": ["object:property-change:accessible-name", "org.remmina.Remmina", "work", "home"]}
+  trace {"src": "atspi", "call": "event", "args": ["object:property-change:accessible-name", "org.remmina.Remmina", "work", "home"]}
+step 11: {"connect": "speech:2"}
+  speech:2 <- {"hex": "11"}
+  speech:2 <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+  trace {"src": "ssip", "call": "cancel", "args": []}
+step 12: {"send": "speech:2", "fixture": "server-protocol-version-v1.hex"}
+  speech:2 <- {"hex": "53 40 12 00 60 70 72 6f 74 6f 63 6f 6c 56 65 72 73 69 6f 6e 60 02"}
+  speech:2 <- {"text": "{\"attribute\": \"rdAccessVersion\", \"type\": \"attribute_request\"}\n"}
+  speech:2 <- {"text": "{\"attribute\": \"nvdaVersion\", \"type\": \"attribute_request\"}\n"}
+  speech:2 <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+step 13: {"send": "speech:2", "json": [{"type": "protocol_version", "version": 2, "channel": "NVDA-SPEECH"}]}
+  speech:2 <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+step 14: {"connect": "braille:2"}
+  braille:2 <- {"hex": "11"}
+  braille:2 <- {"text": "{\"attribute\": \"supportedSettings\", \"value\": [], \"type\": \"attribute_value\"}\n"}
+  trace {"src": "brlapi", "call": "writeDots", "args": ["00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"]}
+step 15: {"send": "braille:2", "fixture": "braille-server-protocol-version-v1.hex"}
+  braille:2 <- {"hex": "42 40 12 00 60 70 72 6f 74 6f 63 6f 6c 56 65 72 73 69 6f 6e 60 02"}
+  braille:2 <- {"text": "{\"attribute\": \"numCells\", \"value\": 40, \"type\": \"attribute_value\"}\n"}
+  braille:2 <- {"text": "{\"attribute\": \"numCols\", \"value\": 40, \"type\": \"attribute_value\"}\n"}
+  braille:2 <- {"text": "{\"attribute\": \"numRows\", \"value\": 1, \"type\": \"attribute_value\"}\n"}
+  braille:2 <- {"text": "{\"attribute\": \"rdAccessVersion\", \"type\": \"attribute_request\"}\n"}
+  braille:2 <- {"text": "{\"attribute\": \"nvdaVersion\", \"type\": \"attribute_request\"}\n"}
+  braille:2 <- {"text": "{\"attribute\": \"supportedSettings\", \"value\": [], \"type\": \"attribute_value\"}\n"}
+step 16: {"send": "braille:2", "json": [{"type": "protocol_version", "version": 2, "channel": "NVDA-BRAILLE"}]}
+  braille:2 <- {"text": "{\"attribute\": \"supportedSettings\", \"value\": [], \"type\": \"attribute_value\"}\n"}
+step 17: {"send": "braille:2", "json": [{"type": "display", "cells": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]}]}
+  braille:2 <- {"text": "{\"attribute\": \"supportedSettings\", \"value\": [], \"type\": \"attribute_value\"}\n"}
+  trace {"src": "brlapi", "call": "writeDots", "args": ["02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02"]}
+step 18: {"send": "speech:2", "json": [{"type": "speak", "sequence": ["home speaks", ["IndexCommand", {"index": 1}]]}]}
+  speech:2 <- {"text": "{\"index\": 1, \"type\": \"index\"}\n"}
+  speech:2 <- {"text": "{\"index\": 0, \"type\": \"index\"}\n"}
+  speech:2 <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+  trace {"src": "ssip", "call": "set_pitch", "args": [20]}
+  trace {"src": "ssip", "call": "set_spelling", "args": [false]}
+  trace {"src": "ssip", "call": "speak", "args": ["home speaks", true, ["end"]]}
+step 19: {"send": "speech", "json": [{"type": "speak", "sequence": ["work is muted", ["IndexCommand", {"index": 2}]]}]}
+  speech <- {"text": "{\"index\": 0, \"type\": \"index\"}\n"}
+  speech <- {"text": "{\"index\": 2, \"type\": \"index\"}\n"}
+  speech <- {"text": "{\"index\": 0, \"type\": \"index\"}\n"}
+  speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+step 20: {"send": "braille", "json": [{"type": "display", "cells": [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]}]}
+  braille <- {"text": "{\"attribute\": \"supportedSettings\", \"value\": [], \"type\": \"attribute_value\"}\n"}
+step 21: {"key": {"cmd": "FWINRT"}}
+  braille:2 <- {"text": "{\"source\": \"brltty\", \"id\": \"fwinrt\", \"routingIndex\": null, \"model\": \"fake\", \"type\": \"braille_input\"}\n"}
+  trace {"src": "brlapi", "call": "readKey", "args": [536870936]}
+step 22: {"focus": ["object:property-change:accessible-name", "org.remmina.Remmina", "work", "work"]}
+  speech:2 <- {"text": "{\"index\": 0, \"type\": \"index\"}\n"}
+  trace {"src": "atspi", "call": "event", "args": ["object:property-change:accessible-name", "org.remmina.Remmina", "work", "work"]}
+  trace {"src": "brlapi", "call": "writeDots", "args": ["03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03"]}
+  trace {"src": "ssip", "call": "cancel", "args": []}
+step 23: {"send": "speech", "json": [{"type": "speak", "sequence": ["work speaks", ["IndexCommand", {"index": 3}]]}]}
+  speech <- {"text": "{\"index\": 3, \"type\": \"index\"}\n"}
+  speech <- {"text": "{\"index\": 0, \"type\": \"index\"}\n"}
+  speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+  trace {"src": "ssip", "call": "set_spelling", "args": [false]}
+  trace {"src": "ssip", "call": "speak", "args": ["work speaks", true, ["end"]]}
+step 24: {"send": "speech:2", "json": [{"type": "cancel"}]}
+  speech:2 <- {"text": "{\"index\": 0, \"type\": \"index\"}\n"}
+  speech:2 <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+step 25: {"key": {"cmd": "FWINRT"}}
+  braille <- {"text": "{\"source\": \"brltty\", \"id\": \"fwinrt\", \"routingIndex\": null, \"model\": \"fake\", \"type\": \"braille_input\"}\n"}
+  trace {"src": "brlapi", "call": "readKey", "args": [536870936]}
+step 26: {"focus": ["window:activate", "org.gnome.Terminal", "shell"]}
+  speech <- {"text": "{\"index\": 0, \"type\": \"index\"}\n"}
+  trace {"src": "atspi", "call": "event", "args": ["window:activate", "org.gnome.Terminal", "shell"]}
+  trace {"src": "brlapi", "call": "setParameter", "args": [1, 0, false, 0]}
+  trace {"src": "ssip", "call": "cancel", "args": []}
+step 27: {"send": "speech", "json": [{"type": "speak", "sequence": ["work is muted too", ["IndexCommand", {"index": 4}]]}]}
+  speech <- {"text": "{\"index\": 4, \"type\": \"index\"}\n"}
+  speech <- {"text": "{\"index\": 0, \"type\": \"index\"}\n"}
+  speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+step 28: {"focus": ["window:activate", "org.remmina.Remmina", "work"]}
+  trace {"src": "atspi", "call": "event", "args": ["window:activate", "org.remmina.Remmina", "work"]}
+  trace {"src": "brlapi", "call": "setParameter", "args": [1, 0, false, 80]}
+  trace {"src": "brlapi", "call": "writeDots", "args": ["03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03 03"]}
+step 29: {"disconnect": "speech"}
+step 30: {"disconnect": "braille"}
+  trace {"src": "brlapi", "call": "writeDots", "args": ["02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02 02"]}
+step 31: {"focus": ["object:property-change:accessible-name", "org.remmina.Remmina", "work", "home"]}
+  trace {"src": "atspi", "call": "event", "args": ["object:property-change:accessible-name", "org.remmina.Remmina", "work", "home"]}
+step 32: {"send": "speech:2", "json": [{"type": "speak", "sequence": ["home is alone", ["IndexCommand", {"index": 5}]]}]}
+  speech:2 <- {"text": "{\"index\": 5, \"type\": \"index\"}\n"}
+  speech:2 <- {"text": "{\"index\": 0, \"type\": \"index\"}\n"}
+  speech:2 <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
+  trace {"src": "ssip", "call": "set_spelling", "args": [false]}
+  trace {"src": "ssip", "call": "speak", "args": ["home is alone", true, ["end"]]}
+shutdown:
+  trace {"src": "brlapi", "call": "setParameter", "args": [1, 0, false, 0]}
+  trace {"src": "atspi", "call": "deregisterEventListener", "args": ["object:property-change:accessible-name"]}
+  trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:activate"]}
+  trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:deactivate"]}
+  trace {"src": "atspi", "call": "stop", "args": []}
+  trace {"src": "brlapi", "call": "setParameter", "args": [1, 0, false, 0]}
+  trace {"src": "brlapi", "call": "leaveTtyMode", "args": []}
+  trace {"src": "brlapi", "call": "closeConnection", "args": []}
+  trace {"src": "ssip", "call": "close", "args": []}
+returncode: 0

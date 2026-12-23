@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import os
 import socket
 from pathlib import Path
 
 import pytest
 
-from nvda_rdp_linux.client.ipc import UnixFrameServer, default_socket_paths, receive_frames
+from nvda_rdp_linux.client.ipc import (
+    UnixFrameServer,
+    default_socket_paths,
+    peer_pid,
+    receive_frames,
+)
 from nvda_rdp_linux.common.framing import encode_frame
 
 
@@ -75,3 +81,14 @@ def test_failure_on_one_path_releases_the_others(tmp_path: Path) -> None:
         pass
     assert not first.exists()
     assert occupied.read_text() == "keep me"
+
+
+def test_peer_pid(tmp_path: Path) -> None:
+    path = tmp_path / "speech.sock"
+    with (
+        UnixFrameServer(path) as server,
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client,
+    ):
+        client.connect(str(path))
+        with server.accept() as connection:
+            assert peer_pid(connection) == os.getpid()

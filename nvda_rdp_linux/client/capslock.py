@@ -63,7 +63,8 @@ class CapsLockSync:
         self._remote_state: bool | None = None
         self._remote_focused = False
 
-    def set_remote_state(self, state: bool) -> None:
+    def set_remote_state(self, state: bool | None) -> None:
+        """``None``: the remote state is not known (yet)."""
         with self._lock:
             self._remote_state = state
             self._apply()

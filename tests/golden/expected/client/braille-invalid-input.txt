@@ -1,5 +1,6 @@
 # braille-invalid-input.json: Invalid cells and messages are refused without stopping the channel.
 startup:
+  trace {"src": "atspi", "call": "registerEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:deactivate"]}
   trace {"src": "brlapi", "call": "connect", "args": []}
@@ -38,6 +39,7 @@ step 11: {"send": "braille", "json": [{"type": "display", "cells": [255, 255, 25
   trace {"src": "brlapi", "call": "writeDots", "args": ["ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"]}
 shutdown:
   trace {"src": "brlapi", "call": "setParameter", "args": [1, 0, false, 0]}
+  trace {"src": "atspi", "call": "deregisterEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:deactivate"]}
   trace {"src": "atspi", "call": "stop", "args": []}

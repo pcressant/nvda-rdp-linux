@@ -18,6 +18,7 @@ from typing import Any
 
 from ..common.braille import BrailleGesture
 from .braille import DEFAULT_NUM_CELLS, DEFAULT_NUM_ROWS
+from .router import RdpWindow
 
 LOG = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ PRIORITY_DISABLED = 0
 PRIORITY_REMOTE_ACTIVE = 80
 KEY_POLL_INTERVAL = 0.05
 GESTURE_SOURCE = "brltty"
+NAME_EVENT = "object:property-change:accessible-name"
 # Window or application names of supported RDP clients (substring, case-insensitive).
 DEFAULT_FOCUS_APPLICATIONS = ("freerdp", "remmina")
 
@@ -384,11 +386,14 @@ def _driver_name(connection: Any) -> str | None:
 
 
 class AtSpiFocusTracker:
-    """Activate remote braille only while a FreeRDP application has focus."""
+    """Report the RDP client window that has the focus, or None.
+
+    Reported again when its title changes: Remmina shows another tab.
+    """
 
     def __init__(
         self,
-        on_active_changed: Callable[[bool], None],
+        on_window_changed: Callable[[RdpWindow | None], None],
         *,
         application_patterns: tuple[str, ...] = DEFAULT_FOCUS_APPLICATIONS,
         registry: Any = None,
@@ -398,14 +403,15 @@ class AtSpiFocusTracker:
 
             registry = pyatspi.Registry
         self._registry = registry
-        self._on_active_changed = on_active_changed
+        self._on_window_changed = on_window_changed
         self._patterns = tuple(pattern.casefold() for pattern in application_patterns)
         self._thread: threading.Thread | None = None
-        self._active = False
+        self._reported: RdpWindow | None = None
         # The RDP client window that last received window:activate.
         self._window: Any = None
 
     def start(self) -> None:
+        self._registry.registerEventListener(self._on_name_event, NAME_EVENT)
         self._registry.registerEventListener(self._on_window_event, "window:activate")
         self._registry.registerEventListener(self._on_window_event, "window:deactivate")
         self._thread = threading.Thread(
@@ -417,12 +423,16 @@ class AtSpiFocusTracker:
         LOG.info("watching AT-SPI focus for application patterns=%r", self._patterns)
 
     def close(self) -> None:
-        self._set_active(False)
+        self._report(None)
         # At session end the AT-SPI bus may already be gone; deregistering
         # then fails, and that must not turn a clean stop into a crash.
-        for event_type in ("window:activate", "window:deactivate"):
+        for listener, event_type in (
+            (self._on_name_event, NAME_EVENT),
+            (self._on_window_event, "window:activate"),
+            (self._on_window_event, "window:deactivate"),
+        ):
             try:
-                self._registry.deregisterEventListener(self._on_window_event, event_type)
+                self._registry.deregisterEventListener(listener, event_type)
             except Exception as error:  # noqa: BLE001 - GLib.GError and D-Bus errors.
                 LOG.debug("cannot deregister AT-SPI %s listener: %s", event_type, error)
         try:
@@ -432,9 +442,18 @@ class AtSpiFocusTracker:
         if self._thread is not None:
             self._thread.join(timeout=2)
 
+    def _on_name_event(self, event: Any) -> None:
+        if self._window is None or event.source != self._window:
+            return
+        reported = self._reported
+        if reported is not None:
+            title = getattr(event.source, "name", "") or ""
+            LOG.debug("AT-SPI window renamed to %r", title)
+            self._report(RdpWindow(reported.pid, title))
+
     def _on_window_event(self, event: Any) -> None:
         application_name = ""
-        window_name = getattr(event.source, "name", "")
+        window_name = getattr(event.source, "name", "") or ""
         try:
             application = event.source.getApplication()
             application_name = application.name if application is not None else ""
@@ -464,10 +483,19 @@ class AtSpiFocusTracker:
             window_name,
             active,
         )
-        self._set_active(active)
+        self._report(RdpWindow(_process_id(event.source), window_name) if active else None)
 
-    def _set_active(self, active: bool) -> None:
-        if active == self._active:
+    def _report(self, window: RdpWindow | None) -> None:
+        if window == self._reported:
             return
-        self._active = active
-        self._on_active_changed(active)
+        self._reported = window
+        self._on_window_changed(window)
+
+
+def _process_id(window: Any) -> int | None:
+    try:
+        pid = window.get_process_id()
+    except Exception as error:  # noqa: BLE001 - GLib.GError and D-Bus errors.
+        LOG.debug("cannot get the process of an AT-SPI window: %s", error)
+        return None
+    return pid if isinstance(pid, int) and pid > 0 else None

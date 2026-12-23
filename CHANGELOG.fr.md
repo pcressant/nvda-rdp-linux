@@ -9,6 +9,9 @@ est la traduction de [CHANGELOG.md](CHANGELOG.md), qui fait référence.
 
 ### Ajouté
 
+- Client : plusieurs sessions RDP à la fois. Seule la première avait la parole
+  et le braille ; c'est maintenant la session de la fenêtre ou de l'onglet
+  Remmina qui a le focus.
 - Client : la parole locale (celle d'Orca) est coupée quand le client RDP
   reprend le focus, pour qu'elle ne parle pas par-dessus le NVDA distant ;
   `--keep-local-speech-on-focus` la conserve.

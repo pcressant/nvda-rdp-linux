@@ -56,6 +56,14 @@ STARTUP_TIMEOUT = 10.0
 STEP_TIMEOUT = 5.0
 SETTLE_SECONDS = 0.25
 CHANNELS = ("speech", "braille")
+
+
+def channel_of(connection: str) -> str:
+    """A connection is named after its channel: ``speech``, or ``speech:2`` for a
+    second RDP session."""
+    return connection.partition(":")[0]
+
+
 BARRIER_ATTRIBUTE = {"speech": "language", "braille": "supportedSettings"}
 HEADER = struct.Struct("!I")
 # Order of the sources in the startup section (see the module docstring).
@@ -82,7 +90,7 @@ def describe_payload(payload: bytes) -> dict[str, str]:
 
 
 def _barrier_request(channel: str) -> bytes:
-    attribute = BARRIER_ATTRIBUTE[channel]
+    attribute = BARRIER_ATTRIBUTE[channel_of(channel)]
     return json.dumps({"type": "attribute_request", "attribute": attribute}).encode() + b"\n"
 
 
@@ -94,7 +102,7 @@ def _is_barrier_answer(channel: str, payload: bytes) -> bool:
     return (
         isinstance(message, dict)
         and message.get("type") == "attribute_value"
-        and message.get("attribute") == BARRIER_ATTRIBUTE[channel]
+        and message.get("attribute") == BARRIER_ATTRIBUTE[channel_of(channel)]
     )
 
 
@@ -217,7 +225,7 @@ class Run:
                 time.sleep(0.02)
 
     def socket_path(self, channel: str) -> Path:
-        return self.runtime / "nvda-rdp-linux" / f"{channel}.sock"
+        return self.runtime / "nvda-rdp-linux" / f"{channel_of(channel)}.sock"
 
     def stop(self) -> int | None:
         for channel in list(self.connections):
@@ -368,7 +376,7 @@ def _count_requests(channel: str, payloads: list[bytes]) -> int:
     frames (type byte, ``@``, 16-bit little-endian length, payload) whose
     payload is an attribute name between backquotes with no value.
     """
-    name = BARRIER_ATTRIBUTE[channel]
+    name = BARRIER_ATTRIBUTE[channel_of(channel)]
     legacy_request = b"`" + name.encode() + b"`"
     data = b"".join(payloads)
     count = 0

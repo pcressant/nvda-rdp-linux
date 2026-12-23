@@ -1,5 +1,6 @@
 # braille-handshake-real.json: Real RDAccess 2.0.0 braille negotiation captures with a 40-cell BrlAPI display.
 startup:
+  trace {"src": "atspi", "call": "registerEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:deactivate"]}
   trace {"src": "brlapi", "call": "connect", "args": []}
@@ -39,6 +40,7 @@ step 9: {"send": "braille", "json": [{"type": "attribute_request", "attribute": 
   braille <- {"text": "{\"attribute\": \"availableTables\", \"value\": {}, \"type\": \"attribute_value\"}\n"}
   braille <- {"text": "{\"attribute\": \"supportedSettings\", \"value\": [], \"type\": \"attribute_value\"}\n"}
 shutdown:
+  trace {"src": "atspi", "call": "deregisterEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:deactivate"]}
   trace {"src": "atspi", "call": "stop", "args": []}

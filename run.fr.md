@@ -90,6 +90,8 @@ Fichiers principaux :
 * `nvda_rdp_linux/client/braille.py` : messages et gestes de `NVDA-BRAILLE` ;
 * `nvda_rdp_linux/client/brltty.py` : sortie BrlAPI, lecture des touches et
   focus AT-SPI ;
+* `nvda_rdp_linux/client/router.py` : choix de la session qui parle, quand
+  plusieurs sont ouvertes ;
 * `nvda_rdp_linux/client/capslock.py` : synchronisation facultative du
   verrouillage des majuscules ;
 * `nvda_rdp_linux/client/notify.py` : annonces de connexion ;
@@ -396,6 +398,22 @@ d'application ou de fenêtre contient `freerdp` ou `remmina` (voir
 `--focus-application`). La fenêtre principale de Remmina, avec la liste des
 connexions, correspond aussi ; vérifiez avec `--log-level DEBUG` ce
 qu'AT-SPI indique pour les fenêtres de Remmina.
+
+### Plusieurs sessions à la fois
+
+Plusieurs sessions RDP peuvent être ouvertes ensemble, dans des onglets ou des
+fenêtres de Remmina ou dans plusieurs `xfreerdp`. Seule la session de la
+fenêtre qui a le focus parle, affiche son braille et reçoit les touches de la
+plage. Le client la reconnaît au titre de la fenêtre, auquel Remmina donne le
+nom de la connexion : donnez à chaque connexion un nom différent, sans
+`remmina` dedans.
+
+Une session est rattachée à sa fenêtre quand elle se connecte pendant que
+cette fenêtre a le focus. Si plusieurs fenêtres se connectaient en même temps,
+ou après un redémarrage du client, la session est reconnue à sa première
+réaction : appuyez sur une touche dans sa fenêtre. Le journal indique
+`session attached to window '...'`. Si une session a été rattachée à la
+mauvaise fenêtre, déconnectez-la puis reconnectez-la.
 
 ## Lancement manuel pour comprendre les composants
 

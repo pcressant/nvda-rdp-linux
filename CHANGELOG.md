@@ -9,6 +9,8 @@ is [CHANGELOG.fr.md](CHANGELOG.fr.md).
 
 ### Added
 
+- Client: several RDP sessions at once. Only the first one had speech and
+  braille; now the session of the focused window or Remmina tab has them.
 - Client: local speech (Orca's) is silenced when the RDP client gets the
   focus, so that it does not talk over the remote NVDA;
   `--keep-local-speech-on-focus` keeps it.

@@ -70,6 +70,8 @@ Main files:
 * `nvda_rdp_linux/client/audio.py`: NVDA tones and wave files through `pw-play`;
 * `nvda_rdp_linux/client/braille.py`: `NVDA-BRAILLE` messages and gestures;
 * `nvda_rdp_linux/client/brltty.py`: BrlAPI output, key input and AT-SPI focus;
+* `nvda_rdp_linux/client/router.py`: choice of the session that speaks, when
+  several are open;
 * `nvda_rdp_linux/client/capslock.py`: optional Caps Lock synchronization;
 * `nvda_rdp_linux/client/notify.py`: connection notifications;
 * `tests/common/`, `tests/client/`: unit tests; `tests/fixtures/`: fixtures captured from
@@ -344,6 +346,20 @@ Remote braille output follows the focus of windows whose application or window
 name contains `freerdp` or `remmina` (see `--focus-application`). Remmina's
 main connection list window also matches; check with `--log-level DEBUG`
 what AT-SPI reports for Remmina's windows.
+
+### Several Sessions at Once
+
+Several RDP sessions can be open together, in tabs or windows of Remmina or in
+several `xfreerdp`. Only the session of the focused window speaks, shows its
+braille and receives the display's keys. The client recognizes it by the title
+of the window, which Remmina sets to the name of the connection: give each
+connection its own name, without `remmina` in it.
+
+A session is attached to its window when it connects while that window has the
+focus. If several windows were connecting at the same time, or after a restart
+of the client, the session is recognized at its first reaction: press a key in
+its window. The log says `session attached to window '...'`. If a session was
+attached to the wrong window, disconnect and reconnect it.
 
 ## Manual Launch for Understanding the Components
 

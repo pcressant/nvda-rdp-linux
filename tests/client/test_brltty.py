@@ -3,11 +3,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from nvda_rdp_linux.client.brltty import (
+    NAME_EVENT,
     AtSpiFocusTracker,
     BrlApiOutput,
     command_names,
     translate_key,
 )
+from nvda_rdp_linux.client.router import RdpWindow
 
 
 class FakeConnection:
@@ -125,7 +127,7 @@ def event(event_type: str, application_name: str, window_name: str = "", source=
 def test_focus_tracker_yields_on_alt_tab() -> None:
     states: list[bool] = []
     registry = FakeRegistry()
-    tracker = AtSpiFocusTracker(states.append, registry=registry)
+    tracker = AtSpiFocusTracker(lambda window: states.append(window is not None), registry=registry)
     tracker.start()
 
     tracker._on_window_event(event("window:activate", "xfreerdp"))
@@ -137,7 +139,9 @@ def test_focus_tracker_yields_on_alt_tab() -> None:
 
 def test_focus_tracker_recognizes_freerdp_xwayland_frame() -> None:
     states: list[bool] = []
-    tracker = AtSpiFocusTracker(states.append, registry=FakeRegistry())
+    tracker = AtSpiFocusTracker(
+        lambda window: states.append(window is not None), registry=FakeRegistry()
+    )
     activate = event("window:activate", "mutter-x11-frames", "FreeRDP: windows-remote")
     tracker._on_window_event(activate)
     tracker._on_window_event(
@@ -149,7 +153,9 @@ def test_focus_tracker_recognizes_freerdp_xwayland_frame() -> None:
 def test_focus_tracker_keeps_focus_when_remmina_switches_to_full_screen() -> None:
     """Remmina moves the session to a new window; the old one deactivates late."""
     states: list[bool] = []
-    tracker = AtSpiFocusTracker(states.append, registry=FakeRegistry())
+    tracker = AtSpiFocusTracker(
+        lambda window: states.append(window is not None), registry=FakeRegistry()
+    )
     old = event("window:activate", "org.remmina.Remmina", "work")
     tracker._on_window_event(old)
     tracker._on_window_event(event("window:activate", "org.remmina.Remmina", "work"))
@@ -169,7 +175,9 @@ def test_focus_tracker_close_survives_a_vanished_atspi_bus() -> None:
             raise RuntimeError("Did not receive a reply")
 
     states: list[bool] = []
-    tracker = AtSpiFocusTracker(states.append, registry=VanishedRegistry())
+    tracker = AtSpiFocusTracker(
+        lambda window: states.append(window is not None), registry=VanishedRegistry()
+    )
     tracker._on_window_event(event("window:activate", "remmina"))
     tracker.close()
     assert states == [True, False]
@@ -177,7 +185,9 @@ def test_focus_tracker_close_survives_a_vanished_atspi_bus() -> None:
 
 def test_focus_tracker_ignores_delayed_deactivation_of_previous_window() -> None:
     states: list[bool] = []
-    tracker = AtSpiFocusTracker(states.append, registry=FakeRegistry())
+    tracker = AtSpiFocusTracker(
+        lambda window: states.append(window is not None), registry=FakeRegistry()
+    )
 
     tracker._on_window_event(
         event("window:activate", "mutter-x11-frames", "FreeRDP: windows-remote")
@@ -187,6 +197,24 @@ def test_focus_tracker_ignores_delayed_deactivation_of_previous_window() -> None
 
     tracker._on_window_event(event("window:activate", "org.gnome.Terminal"))
     assert states == [True, False]
+
+
+def test_focus_tracker_follows_the_title_of_the_focused_window() -> None:
+    """Remmina names its window after the connection of the selected tab."""
+    windows: list[RdpWindow | None] = []
+    tracker = AtSpiFocusTracker(windows.append, registry=FakeRegistry())
+    activate = event("window:activate", "org.remmina.Remmina", "work")
+    activate.source.get_process_id = lambda: 42
+    tracker._on_window_event(activate)
+    activate.source.name = "home"
+    tracker._on_name_event(event(NAME_EVENT, "org.remmina.Remmina", "home", activate.source))
+    other = event(NAME_EVENT, "org.gnome.Terminal", "remmina notes")
+    tracker._on_name_event(other)
+    assert windows == [RdpWindow(42, "work"), RdpWindow(42, "home")]
+
+    tracker._on_window_event(event("window:activate", "org.gnome.Terminal"))
+    tracker._on_name_event(event(NAME_EVENT, "org.remmina.Remmina", "work", activate.source))
+    assert windows[2:] == [None]
 
 
 def test_command_names_skip_masks() -> None:
@@ -236,7 +264,9 @@ def test_keys_are_forwarded_only_while_active() -> None:
 
 def test_focus_tracker_recognizes_remmina_by_default() -> None:
     states: list[bool] = []
-    tracker = AtSpiFocusTracker(states.append, registry=FakeRegistry())
+    tracker = AtSpiFocusTracker(
+        lambda window: states.append(window is not None), registry=FakeRegistry()
+    )
     tracker._on_window_event(event("window:activate", "remmina", "windows-remote"))
     tracker._on_window_event(event("window:activate", "org.gnome.Terminal"))
     assert states == [True, False]

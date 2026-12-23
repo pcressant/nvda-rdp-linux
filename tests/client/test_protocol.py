@@ -198,9 +198,43 @@ def test_speech_received_while_muted_is_reported_done_without_speaking() -> None
     assert [json.loads(payload)["index"] for payload in sent] == [4, 5, 6, 0]
 
 
+def test_muted_session_leaves_the_shared_voice_alone() -> None:
+    output = FakeOutput()
+    sent: list[bytes] = []
+    session = ProtocolSession(output, send=sent.append, enable_pause=True)
+    session.set_muted(True)
+    session.connect()
+    session.feed(PROTOCOL_VERSION_2_LEGACY)
+    session.feed(b'{"type":"cancel"}\n{"type":"pause_speech","switch":true}\n')
+    assert (output.cancel_count, output.pauses) == (0, [])
+    assert sent[-1] == b'{"index": 0, "type": "index"}\n'
+
+
+def test_muting_a_paused_session_resumes_the_shared_voice() -> None:
+    output = FakeOutput()
+    session = ProtocolSession(output, send=lambda _payload: None, enable_pause=True)
+    session.connect()
+    session.feed(PROTOCOL_VERSION_2_LEGACY)
+    session.feed(b'{"type":"pause_speech","switch":true}\n')
+    session.set_muted(True)
+    session.disconnect()
+    assert output.pauses == [True, False]
+
+
+def test_reactions_are_reported_before_they_are_handled() -> None:
+    output = FakeOutput()
+    seen: list[tuple[bool, int]] = []
+    session = ProtocolSession(
+        output, on_reaction=lambda to_user: seen.append((to_user, output.cancel_count))
+    )
+    session.feed(b'{"type":"cancel"}\n{"type":"speak","sequence":["a"]}\n')
+    assert seen == [(True, 0), (False, 1)]
+
+
 def test_unmuting_speaks_again() -> None:
     output = FakeOutput()
     session = ProtocolSession(output)
+    session.connect()
     session.feed(PROTOCOL_VERSION_2_LEGACY)
     session.set_muted(True)
     session.feed(b'{"type":"speak","sequence":["hidden"]}\n')

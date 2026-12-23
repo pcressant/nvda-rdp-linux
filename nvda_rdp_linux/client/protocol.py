@@ -378,6 +378,7 @@ class ProtocolSession(RdAccessSession):
         settings_management: bool = False,
         request_versions: bool = False,
         on_caps_lock_toggle: Callable[[bool], None] | None = None,
+        on_reaction: Callable[[bool], None] | None = None,
     ) -> None:
         super().__init__(
             send=send,
@@ -385,6 +386,9 @@ class ProtocolSession(RdAccessSession):
             on_caps_lock_toggle=on_caps_lock_toggle,
         )
         self._output = output
+        # Called when NVDA speaks (False) or cancels its speech, as it does at
+        # each key press (True).
+        self._on_reaction = on_reaction
         self._language = language
         self._audio = audio
         self._pitch_change = pitch_change
@@ -394,8 +398,17 @@ class ProtocolSession(RdAccessSession):
         # that speech checked before a blur is never submitted after its cancel.
         self._mute_lock = threading.Lock()
         self._muted = False
+        self._paused = False
+
+    def disconnect(self) -> None:
+        super().disconnect()
+        with self._mute_lock:
+            self._resume()
 
     def _handle_channel_message(self, message_type: object, message: dict[str, Any]) -> bool:
+        # Before the lock: the reaction may mute or unmute this session.
+        if self._on_reaction is not None and message_type in (MESSAGE_SPEAK, MESSAGE_CANCEL):
+            self._on_reaction(message_type == MESSAGE_CANCEL)
         with self._mute_lock:
             return self._handle_speech_message(message_type, message)
 
@@ -403,8 +416,10 @@ class ProtocolSession(RdAccessSession):
         if message_type == MESSAGE_SPEAK:
             self._speak(message.get("sequence"))
         elif message_type == MESSAGE_CANCEL:
-            LOG.debug("cancelling local speech")
-            self._output.cancel()
+            # The voice is shared: while muted, this would cut another session.
+            if not self._muted:
+                LOG.debug("cancelling local speech")
+                self._output.cancel()
             self._send_reached_indexes((), done=True)
         elif message_type == MESSAGE_PAUSE_SPEECH:
             self._pause(message)
@@ -420,11 +435,24 @@ class ProtocolSession(RdAccessSession):
         switch = message.get("switch")
         if not isinstance(switch, bool):
             LOG.error("invalid pause_speech switch=%r", switch)
+        elif self._muted:
+            LOG.debug("ignoring pause_speech switch=%s while muted", switch)
         elif self._enable_pause:
             LOG.debug("pausing local speech switch=%s", switch)
             self._output.pause(switch)
+            self._paused = switch
         else:
             LOG.debug("ignoring unsupported pause_speech switch=%s", switch)
+
+    def _resume(self) -> None:
+        """Leave the shared voice usable by the other sessions."""
+        if not self._paused:
+            return
+        self._paused = False
+        try:
+            self._output.pause(False)
+        except Exception as error:  # noqa: BLE001 - SSIP failure from another thread.
+            LOG.warning("cannot resume speech: %s", error)
 
     def _wave(self, message: dict[str, Any]) -> None:
         file_name = message.get("fileName")
@@ -446,6 +474,8 @@ class ProtocolSession(RdAccessSession):
         cancel would; while muted, speech that still arrives (for instance
         what NVDA says about the keys the RDP client releases on blur) is not
         spoken but reported as done at once, so that NVDA never waits for it.
+        A session muted before it connects has nothing to stop, and must not
+        cut the session that is speaking.
         """
         with self._mute_lock:
             if muted == self._muted:
@@ -454,12 +484,15 @@ class ProtocolSession(RdAccessSession):
             if not muted:
                 LOG.info("unmuting remote speech: RDP client has the focus")
                 return
+            if not self._connected:
+                return
             LOG.info("muting remote speech: RDP client lost focus")
             try:
                 self._output.cancel()
                 self._send_reached_indexes((), done=True)
             except Exception as error:  # noqa: BLE001 - SSIP or IPC failure from another thread.
                 LOG.warning("cannot stop remote speech: %s", error)
+            self._resume()
 
     def _speak(self, sequence: object) -> None:
         if isinstance(sequence, list) and self._pitch_change != 0:

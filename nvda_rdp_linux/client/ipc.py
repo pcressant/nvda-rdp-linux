@@ -3,7 +3,7 @@
 FreeRDP's own ``rdaccess`` channel (3.35) connects to ``rdaccess/`` in the
 runtime directory, this project's ``nvda-rdp-dvc`` plugin to
 ``nvda-rdp-linux/``.  Both use the same frames: the server listens in both
-directories and serves one connection at a time.
+directories.  Each RDP session has its own connection.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import logging
 import os
 import selectors
 import socket
+import struct
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Self
@@ -21,8 +22,11 @@ from ..common.framing import FrameDecoder, encode_frame
 LOG = logging.getLogger(__name__)
 SOCKET_ENV = "NVDA_RDP_SOCKET"
 SOCKET_NAME = "speech.sock"
+# Several sessions reconnect at once when this client restarts.
+BACKLOG = 16
 BRAILLE_SOCKET_ENV = "NVDA_RDP_BRAILLE_SOCKET"
 BRAILLE_SOCKET_NAME = "braille.sock"
+_CREDENTIALS = struct.Struct("3i")
 SOCKET_DIRECTORIES = ("rdaccess", "nvda-rdp-linux")
 
 
@@ -58,7 +62,7 @@ def _listen(path: Path) -> socket.socket:
     try:
         listener.bind(str(path))
         os.chmod(path, 0o600)
-        listener.listen(1)
+        listener.listen(BACKLOG)
     except Exception:
         listener.close()
         raise
@@ -106,6 +110,19 @@ class UnixFrameServer:
         connection, _address = self._listeners[key.data].accept()
         LOG.info("FreeRDP connected on %s", key.data)
         return connection
+
+
+def peer_pid(connection: socket.socket) -> int | None:
+    """Process id of the RDP client at the other end, None when unknown."""
+    try:
+        credentials = connection.getsockopt(
+            socket.SOL_SOCKET, socket.SO_PEERCRED, _CREDENTIALS.size
+        )
+    except OSError:
+        return None
+    pid, _uid, _gid = _CREDENTIALS.unpack(credentials)
+    # 0: a process of another PID namespace.
+    return pid or None
 
 
 def receive_frames(connection: socket.socket) -> Iterator[bytes]:

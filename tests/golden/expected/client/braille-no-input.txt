@@ -1,5 +1,6 @@
 # braille-no-input.json: --no-braille-input: no gesture map is advertised and keys are not read.
 startup:
+  trace {"src": "atspi", "call": "registerEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:deactivate"]}
   trace {"src": "brlapi", "call": "connect", "args": []}
@@ -29,6 +30,7 @@ step 7: {"send": "braille", "json": [{"type": "display", "cells": [7, 7, 7, 7, 7
   trace {"src": "brlapi", "call": "writeDots", "args": ["07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07 07"]}
 shutdown:
   trace {"src": "brlapi", "call": "setParameter", "args": [1, 0, false, 0]}
+  trace {"src": "atspi", "call": "deregisterEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:deactivate"]}
   trace {"src": "atspi", "call": "stop", "args": []}

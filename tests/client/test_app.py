@@ -1,11 +1,17 @@
 from __future__ import annotations
 
-from typing import Self
+import json
+import socket
+import threading
+from pathlib import Path
 
 import pytest
 
 from nvda_rdp_linux import __version__
 from nvda_rdp_linux.app import parse_arguments, serve
+from nvda_rdp_linux.client.ipc import UnixFrameServer, receive_frames, send_frame
+from nvda_rdp_linux.client.router import SessionRouter
+from nvda_rdp_linux.client.session import RdAccessSession
 
 
 def test_language_and_channel_options() -> None:
@@ -22,71 +28,60 @@ def test_version_option(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out == f"nvda-rdp-client {__version__}\n"
 
 
-class FakeConnection:
-    def __init__(self, payloads: list[bytes]) -> None:
-        import struct
-
-        self._data = b"".join(struct.pack("!I", len(p)) + p for p in payloads)
-        self.sent: list[bytes] = []
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *_args: object) -> None:
-        pass
-
-    def recv(self, _size: int) -> bytes:
-        data, self._data = self._data, b""
-        return data
-
-    def sendall(self, data: bytes) -> None:
-        self.sent.append(data)
-
-
-class FakeServer:
-    def __init__(self, connections: list[FakeConnection]) -> None:
-        self._connections = connections
-
-    def accept(self) -> FakeConnection:
-        if not self._connections:
-            raise OSError("listener closed")
-        return self._connections.pop(0)
-
-
 class FakeNotifier:
     def __init__(self) -> None:
         self.events: list[bool] = []
+        self.disconnected = threading.Semaphore(0)
 
     def notify(self, connected: bool) -> None:
         self.events.append(connected)
+        if not connected:
+            self.disconnected.release()
 
 
-class ExplodingSession:
+class EchoSession(RdAccessSession):
+    """Answers each payload; ``bug`` breaks it."""
+
     KIND = "test"
 
-    def __init__(self, fail: bool) -> None:
-        self.fail = fail
-        self.fed: list[bytes] = []
-
-    def connect(self) -> None:
-        pass
-
     def feed(self, payload: bytes) -> None:
-        if self.fail:
+        if payload == b"bug":
             raise KeyError("protocol bug")
-        self.fed.append(payload)
-
-    def disconnect(self) -> None:
-        pass
+        self._send_payload(payload)
 
 
-def test_serve_survives_an_error_on_one_connection(caplog: pytest.LogCaptureFixture) -> None:
-    sessions = [ExplodingSession(fail=True), ExplodingSession(fail=False)]
+def connect(path: Path) -> socket.socket:
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client.settimeout(5)
+    client.connect(str(path))
+    return client
+
+
+def test_sessions_are_served_together_and_fail_alone(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "speech.sock"
     notifier = FakeNotifier()
-    serve(
-        FakeServer([FakeConnection([b"a"]), FakeConnection([b"b"])]),
-        lambda _send: sessions.pop(0) if len(sessions) == 2 else sessions[0],
-        notifier,
-    )
+    router: SessionRouter[EchoSession] = SessionRouter()
+    with UnixFrameServer(path) as server:
+        threading.Thread(
+            target=serve,
+            args=(server, lambda send: EchoSession(send=send), notifier, router),
+            daemon=True,
+        ).start()
+        with connect(path) as first, connect(path) as second, connect(path) as broken:
+            frames = [receive_frames(client) for client in (first, second)]
+            # The connection of each one is answered while the others are open.
+            assert [next(received) for received in frames] == [b"\x11", b"\x11"]
+            send_frame(broken, b"bug")
+            assert notifier.disconnected.acquire(timeout=5)
+            for client, received in zip((second, first), reversed(frames), strict=True):
+                payload = json.dumps({"to": client.fileno()}).encode()
+                send_frame(client, payload)
+                assert next(received) == payload
+            assert len(router.sessions) == 2
+        for _client in range(2):
+            assert notifier.disconnected.acquire(timeout=5)
+    assert router.sessions == []
     assert "unexpected error on the test channel" in caplog.text
-    assert notifier.events == [True, False, True, False]
+    assert sorted(notifier.events) == [False] * 3 + [True] * 3

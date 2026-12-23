@@ -46,6 +46,8 @@ Arch Linux and Debian ones. The client serves both.
   keeps it going);
 * local speech (Orca) cancelled when the RDP window gets the focus, so that
   it does not talk over NVDA (`--keep-local-speech-on-focus` keeps it going);
+* several RDP sessions at once, in tabs or windows: the one that has the focus
+  gets the voice and the braille display;
 * braille display keys and routing keys sent back to the remote NVDA, with
   NVDA's standard BRLTTY gesture map; braille keyboard input;
 * optional: remote control of the local voice settings from NVDA, Caps Lock

@@ -1,11 +1,12 @@
 """Run the RDAccess client: speech and braille channels in one process.
 
 The FreeRDP channel connects to one Unix socket per DVC (``speech.sock`` and
-``braille.sock``).  This process listens on both, each in its own thread, and
-shares one Speech Dispatcher connection, one audio player and one
-configuration between them.  A failure on one channel is logged and contained:
-the other channel keeps working, a broken connection is followed by a new
-``accept()``, and BrlAPI is reconnected in the background.
+``braille.sock``).  This process listens on both, serves each connection in
+its own thread, so that several RDP sessions can be open at once, and shares
+one Speech Dispatcher connection, one audio player and one configuration
+between them.  ``client/router.py`` chooses the session that speaks.  A failure
+on one connection is logged and contained: the others keep working, and BrlAPI
+is reconnected in the background.
 """
 
 from __future__ import annotations
@@ -16,9 +17,11 @@ import functools
 import logging
 import shlex
 import signal
+import socket
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from . import __version__
 from .client.audio import DEFAULT_PLAYER, AudioOutput, default_waves_dir
@@ -41,11 +44,13 @@ from .client.ipc import (
     BRAILLE_SOCKET_NAME,
     UnixFrameServer,
     default_socket_paths,
+    peer_pid,
     receive_frames,
     send_frame,
 )
 from .client.notify import MODES, ConnectionNotifier
 from .client.protocol import ProtocolSession
+from .client.router import BrailleRouter, RdpWindow, SessionRouter, SpeechRouter
 from .client.session import RdAccessSession
 from .client.speech import (
     DEFAULT_ORCA_RATE,
@@ -152,77 +157,59 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-class _CurrentSession[T: RdAccessSession]:
-    """The session of a channel's current plugin connection, if any.
-
-    Set from the channel's thread, read from the focus and BrlAPI threads.
-    """
-
-    def __init__(self, kind: type[T]) -> None:
-        self._kind = kind
-        self.session: T | None = None
-
-    def set(self, session: RdAccessSession | None) -> None:
-        self.session = session if isinstance(session, self._kind) else None
-
-
-class _RemoteSpeech(_CurrentSession[ProtocolSession]):
-    """The speech session, muted while the RDP client is in the background.
-
-    Unknown focus (no AT-SPI event yet, or no AT-SPI) leaves the speech on.
-    """
-
-    def __init__(self) -> None:
-        super().__init__(ProtocolSession)
-        self._muted = False
-
-    def set(self, session: RdAccessSession | None) -> None:
-        super().set(session)
-        # Called before the session connects: a session opened while the RDP
-        # client is in the background starts muted.
-        if self.session is not None:
-            self.session.set_muted(self._muted)
-
-    def set_muted(self, muted: bool) -> None:
-        self._muted = muted
-        session = self.session
-        if session is not None:
-            session.set_muted(muted)
-
-
-def serve(
+def serve[T: RdAccessSession](
     server: UnixFrameServer,
-    make_session: Callable[[Callable[[bytes], None]], RdAccessSession],
+    make_session: Callable[[Callable[[bytes], None]], T],
     notifier: ConnectionNotifier,
-    on_session: Callable[[RdAccessSession | None], None] = lambda _session: None,
+    router: SessionRouter[T],
 ) -> None:
     """Accept plugin connections until the listener is closed.
 
-    Errors raised while handling one connection are logged and the next
-    connection is accepted, so a protocol bug never stops the process.
+    Each RDP session has its own connection, served in its own thread.
     """
     while True:
         try:
             connection = server.accept()
         except OSError:
             return
-        with connection:
-            session = make_session(functools.partial(send_frame, connection))
-            on_session(session)
-            try:
-                session.connect()
-                notifier.notify(True)
-                for payload in receive_frames(connection):
-                    session.feed(payload)
-            except (OSError, ValueError) as error:
-                LOG.warning("%s plugin connection failed: %s", session.KIND, error)
-            except Exception:
-                LOG.exception("unexpected error on the %s channel", session.KIND)
-            finally:
-                on_session(None)
-                session.disconnect()
-                LOG.info("FreeRDP %s plugin disconnected", session.KIND)
-                notifier.notify(False)
+        threading.Thread(
+            target=serve_connection,
+            args=(connection, make_session, notifier, router),
+            name=threading.current_thread().name,
+            daemon=True,
+        ).start()
+
+
+def serve_connection[T: RdAccessSession](
+    connection: socket.socket,
+    make_session: Callable[[Callable[[bytes], None]], T],
+    notifier: ConnectionNotifier,
+    router: SessionRouter[T],
+) -> None:
+    """Run one session until its RDP client disconnects.
+
+    Errors are logged and end this session only, so a protocol bug never stops
+    the process.
+    """
+    with connection:
+        session = make_session(functools.partial(send_frame, connection))
+        try:
+            # Before the session connects: a session opened while the RDP
+            # client is in the background starts muted.
+            router.add(session, peer_pid(connection))
+            session.connect()
+            notifier.notify(True)
+            for payload in receive_frames(connection):
+                session.feed(payload)
+        except (OSError, ValueError) as error:
+            LOG.warning("%s plugin connection failed: %s", session.KIND, error)
+        except Exception:
+            LOG.exception("unexpected error on the %s channel", session.KIND)
+        finally:
+            router.remove(session)
+            session.disconnect()
+            LOG.info("FreeRDP %s plugin disconnected", session.KIND)
+            notifier.notify(False)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -243,43 +230,41 @@ def main(argv: list[str] | None = None) -> None:
         if args.sync_caps_lock:
             backend = default_backend()
             caps_lock = CapsLockSync(backend) if backend is not None else None
-        on_caps_lock = caps_lock.set_remote_state if caps_lock is not None else None
 
         threads: list[threading.Thread] = []
-        remote_speech = _RemoteSpeech()
+        routers: list[SessionRouter[Any]] = []
+        display = None
+        if not args.no_braille and not args.braille_capture:
+            display = ReconnectingBrailleDisplay(
+                priority=args.brlapi_priority,
+                fallback_cells=args.cells,
+                fallback_rows=args.rows,
+            )
         if speech_output is not None:
             stack.callback(speech_output.close)
-            threads.append(
-                _speech_channel(args, stack, speech_output, audio, on_caps_lock, remote_speech)
+            silencer = None
+            if not args.keep_local_speech_on_focus:
+                silencer = LocalSpeechSilencer(speech_output)
+                stack.callback(silencer.close)
+            speech = SpeechRouter(
+                keep_on_blur=args.keep_speech_on_blur,
+                on_active=silencer.focus_changed if silencer is not None else lambda _active: None,
+                caps_lock=caps_lock,
             )
-
-        display = None
+            routers.append(speech)
+            threads.append(_speech_channel(args, stack, speech_output, audio, speech))
         if not args.no_braille:
-            if not args.braille_capture:
-                display = ReconnectingBrailleDisplay(
-                    priority=args.brlapi_priority,
-                    fallback_cells=args.cells,
-                    fallback_rows=args.rows,
-                )
+            braille = BrailleRouter(display, caps_lock=caps_lock)
+            # The display is given back before the voice changes.
+            routers.insert(0, braille)
+            if display is not None:
                 stack.callback(display.close)
-            thread, braille = _braille_channel(args, stack, display, speak, audio, on_caps_lock)
-            threads.append(thread)
+            threads.append(_braille_channel(args, stack, display, speak, audio, braille))
             if display is not None:
                 _start_display(display, braille, braille_input=not args.no_braille_input)
 
-        silencer = None
-        if speech_output is not None and not args.keep_local_speech_on_focus:
-            silencer = LocalSpeechSilencer(speech_output)
-            stack.callback(silencer.close)
-
-        _track_focus(
-            args,
-            stack,
-            display,
-            caps_lock,
-            silencer,
-            remote_speech if speech_output is not None and not args.keep_speech_on_blur else None,
-        )
+        if speech_output is not None or display is not None or caps_lock is not None:
+            _track_focus(args, stack, caps_lock, routers)
 
         if not threads:
             LOG.error("no channel could be started")
@@ -300,20 +285,17 @@ def _open_speech_output(args: argparse.Namespace) -> SpeechDispatcherOutput | No
 
 
 def _start_display(
-    display: ReconnectingBrailleDisplay,
-    braille: _CurrentSession[BrailleProtocolSession],
-    braille_input: bool,
+    display: ReconnectingBrailleDisplay, braille: BrailleRouter, braille_input: bool
 ) -> None:
-    """Connect the display to the braille session of the moment, and start it."""
+    """Connect the display to the braille sessions, and start it."""
 
     def forward_gesture(gesture: BrailleGesture) -> None:
-        session = braille.session
+        session = braille.current
         if session is not None:
             session.send_gesture(gesture)
 
     def push_dimensions() -> None:
-        session = braille.session
-        if session is not None:
+        for session in braille.sessions:
             session.push_dimensions()
 
     if braille_input:
@@ -325,33 +307,21 @@ def _start_display(
 def _track_focus(
     args: argparse.Namespace,
     stack: contextlib.ExitStack,
-    display: ReconnectingBrailleDisplay | None,
     caps_lock: CapsLockSync | None,
-    silencer: LocalSpeechSilencer | None,
-    muted_on_blur: _RemoteSpeech | None,
+    routers: list[SessionRouter[Any]],
 ) -> None:
-    """Tell everything that follows the RDP client's focus when it changes.
+    """Tell everything that follows the RDP client's focus when it changes."""
 
-    ``muted_on_blur`` is the remote speech to mute while the client is in the
-    background, if it is to be muted.
-    """
-    if display is None and caps_lock is None and silencer is None and muted_on_blur is None:
-        return
-
-    def on_focus_changed(active: bool) -> None:
-        if display is not None:
-            display.set_active(active)
+    def on_window_changed(window: RdpWindow | None) -> None:
+        # First: the routers may change the remote Caps Lock state, which must
+        # not be applied to the local one while the RDP client has the focus.
         if caps_lock is not None:
-            caps_lock.set_remote_focused(active)
-        # Silenced before the remote speech is unmuted: the remote
-        # NVDA has nothing queued yet and is not cut.
-        if silencer is not None:
-            silencer.focus_changed(active)
-        if muted_on_blur is not None:
-            muted_on_blur.set_muted(not active)
+            caps_lock.set_remote_focused(window is not None)
+        for router in routers:
+            router.focus(window)
 
     focus_tracker = AtSpiFocusTracker(
-        on_focus_changed,
+        on_window_changed,
         application_patterns=tuple(args.focus_application or DEFAULT_FOCUS_APPLICATIONS),
     )
     focus_tracker.start()
@@ -375,13 +345,12 @@ def _speech_channel(
     stack: contextlib.ExitStack,
     speech_output: SpeechDispatcherOutput,
     audio: AudioOutput,
-    on_caps_lock: Callable[[bool], None] | None,
-    remote_speech: _RemoteSpeech,
+    router: SpeechRouter,
 ) -> threading.Thread:
     server = stack.enter_context(UnixFrameServer(*default_socket_paths()))
 
     def make_session(send: Callable[[bytes], None]) -> ProtocolSession:
-        return ProtocolSession(
+        session = ProtocolSession(
             speech_output,
             send=send,
             language=args.language,
@@ -390,8 +359,10 @@ def _speech_channel(
             enable_pause=args.enable_pause,
             settings_management=args.settings_management,
             request_versions=True,
-            on_caps_lock_toggle=on_caps_lock,
+            on_caps_lock_toggle=lambda state: router.caps_lock_toggled(session, state),
+            on_reaction=lambda to_user: router.reacted(session, to_user=to_user),
         )
+        return session
 
     notifier = ConnectionNotifier(
         args.notify,
@@ -402,7 +373,7 @@ def _speech_channel(
     )
     return threading.Thread(
         target=serve,
-        args=(server, make_session, notifier, remote_speech.set),
+        args=(server, make_session, notifier, router),
         name="speech",
         daemon=True,
     )
@@ -414,23 +385,26 @@ def _braille_channel(
     display: ReconnectingBrailleDisplay | None,
     speak: Callable[[str], None] | None,
     audio: AudioOutput,
-    on_caps_lock: Callable[[bool], None] | None,
-) -> tuple[threading.Thread, _CurrentSession[BrailleProtocolSession]]:
+    router: BrailleRouter,
+) -> threading.Thread:
     socket_paths = default_socket_paths(environment=BRAILLE_SOCKET_ENV, name=BRAILLE_SOCKET_NAME)
     server = stack.enter_context(UnixFrameServer(*socket_paths))
     braille_input = display is not None and not args.no_braille_input
-    current = _CurrentSession(BrailleProtocolSession)
 
     def make_session(send: Callable[[bytes], None]) -> BrailleProtocolSession:
-        return BrailleProtocolSession(
+        output = router.output()
+        session = BrailleProtocolSession(
             send=send,
             num_cells=args.cells,
             num_rows=args.rows,
-            output=display,
+            output=output,
             gesture_map=BRLTTY_GESTURE_MAP if braille_input else None,
             request_versions=True,
-            on_caps_lock_toggle=on_caps_lock,
+            on_caps_lock_toggle=lambda state: router.caps_lock_toggled(session, state),
         )
+        if output is not None:
+            router.bind(output, session)
+        return session
 
     # Braille connection notifications only make sense with a braille display.
     def speak_if_display(text: str) -> None:
@@ -444,10 +418,9 @@ def _braille_channel(
         speak=speak_if_display,
         audio=audio,
     )
-    thread = threading.Thread(
+    return threading.Thread(
         target=serve,
-        args=(server, make_session, notifier, current.set),
+        args=(server, make_session, notifier, router),
         name="braille",
         daemon=True,
     )
-    return thread, current

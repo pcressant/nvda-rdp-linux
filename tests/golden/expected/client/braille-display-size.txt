@@ -1,5 +1,6 @@
 # braille-display-size.json: The size of the BrlAPI display is advertised instead of the fallback size.
 startup:
+  trace {"src": "atspi", "call": "registerEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:deactivate"]}
   trace {"src": "brlapi", "call": "connect", "args": []}
@@ -32,6 +33,7 @@ step 7: {"send": "braille", "json": [{"type": "display", "cells": [5, 5, 5, 5, 5
   trace {"src": "brlapi", "call": "writeDots", "args": ["05 05 05 05 05 05 05 05 05 05 05 05 05 05 05 05 05 05 05 05 05 05 05 05"]}
 shutdown:
   trace {"src": "brlapi", "call": "setParameter", "args": [1, 0, false, 0]}
+  trace {"src": "atspi", "call": "deregisterEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:deactivate"]}
   trace {"src": "atspi", "call": "stop", "args": []}

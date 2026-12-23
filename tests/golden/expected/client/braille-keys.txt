@@ -1,5 +1,6 @@
 # braille-keys.json: Display keys become NVDA brltty gestures while focused; keysyms and keys while idle are not forwarded.
 startup:
+  trace {"src": "atspi", "call": "registerEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:deactivate"]}
   trace {"src": "brlapi", "call": "connect", "args": []}
@@ -58,6 +59,7 @@ step 16: {"focus": ["window:deactivate", "xfreerdp", "FreeRDP: windows-remote"]}
 step 17: {"key": {"cmd": "FWINLT"}}
   trace {"src": "brlapi", "call": "readKey", "args": [536870935]}
 shutdown:
+  trace {"src": "atspi", "call": "deregisterEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:deactivate"]}
   trace {"src": "atspi", "call": "stop", "args": []}

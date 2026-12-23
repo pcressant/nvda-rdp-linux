@@ -1,5 +1,6 @@
 # braille-display-focus.json: Remote cells reach BrlAPI only while the RDP client has focus; the last cells are shown again on activation.
 startup:
+  trace {"src": "atspi", "call": "registerEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:deactivate"]}
   trace {"src": "brlapi", "call": "connect", "args": []}
@@ -49,6 +50,7 @@ step 14: {"focus": ["window:deactivate", "org.remmina.Remmina", "Remmina"]}
   trace {"src": "atspi", "call": "event", "args": ["window:deactivate", "org.remmina.Remmina", "Remmina"]}
   trace {"src": "brlapi", "call": "setParameter", "args": [1, 0, false, 0]}
 shutdown:
+  trace {"src": "atspi", "call": "deregisterEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:deactivate"]}
   trace {"src": "atspi", "call": "stop", "args": []}

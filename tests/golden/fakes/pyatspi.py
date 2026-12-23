@@ -2,7 +2,8 @@
 ``atspi-events``, one ``[event type, application name, window name]`` per line.
 
 Like libatspi, which caches accessibles, the same application and window
-names always give the same source object.
+names always give the same source object.  A fourth element is the new title of
+that window, which keeps its first name for the next events.
 """
 
 from __future__ import annotations
@@ -36,9 +37,11 @@ class _Registry:
     def start(self) -> None:
         queue = golden_trace.ControlQueue("atspi-events")
         while not self._stop.wait(_POLL_SECONDS):
-            for event_type, application, window in queue.pop_all():
-                golden_trace.record("atspi", "event", event_type, application, window)
+            for event_type, application, window, *title in queue.pop_all():
+                golden_trace.record("atspi", "event", event_type, application, window, *title)
                 event = SimpleNamespace(type=event_type, source=self._window(application, window))
+                if title:
+                    event.source.name = title[0]
                 for listener, wanted in list(self._listeners):
                     if wanted == event_type:
                         listener(event)

@@ -4,6 +4,7 @@ startup:
   trace {"src": "ssip", "call": "set_output_module", "args": ["espeak-ng"]}
   trace {"src": "ssip", "call": "set_language", "args": ["fr-FR"]}
   trace {"src": "ssip", "call": "set_rate", "args": [50]}
+  trace {"src": "atspi", "call": "registerEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:deactivate"]}
 step 1: {"connect": "speech"}
@@ -11,6 +12,7 @@ step 1: {"connect": "speech"}
   speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
 step 2: {"disconnect": "speech"}
 shutdown:
+  trace {"src": "atspi", "call": "deregisterEventListener", "args": ["object:property-change:accessible-name"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:activate"]}
   trace {"src": "atspi", "call": "deregisterEventListener", "args": ["window:deactivate"]}
   trace {"src": "atspi", "call": "stop", "args": []}

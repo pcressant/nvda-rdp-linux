@@ -115,13 +115,7 @@ class BrlApiOutput:
         try:
             self._connection.enterTtyModeWithPath()
             self._set_priority(PRIORITY_DISABLED)
-            columns, rows = self._connection.displaySize
-            if columns <= 0 or rows <= 0:
-                raise RuntimeError(f"invalid BrlAPI display size: {columns}x{rows}")
-            self.num_cols = columns
-            self.num_rows = rows
-            self.num_cells = columns * rows
-            self.model = _driver_name(self._connection)
+            self.refresh_size()
         except Exception:
             self._close_connection()
             raise
@@ -130,6 +124,16 @@ class BrlApiOutput:
             self.num_cols,
             self.num_rows,
         )
+
+    def refresh_size(self) -> None:
+        """Read the display size again; ``num_cells`` is 0 while BRLTTY has no display."""
+        with self._lock:
+            columns, rows = self._connection.displaySize
+            self.num_cols = columns
+            self.num_rows = rows
+            self.num_cells = columns * rows
+            if self.num_cells:
+                self.model = _driver_name(self._connection)
 
     def set_active(self, active: bool) -> None:
         with self._lock:
@@ -260,7 +264,10 @@ class ReconnectingBrailleDisplay:
     The braille channel must never take the speech channel down with it, so
     BrlAPI errors are contained here: while no BrlAPI connection exists, cells
     are only logged, and a background thread retries the connection every
-    ``retry_interval`` seconds.  Until the first connection, the display size
+    ``retry_interval`` seconds.  BRLTTY running without a display is not an
+    error: the connection is kept and its size read again at the same interval,
+    because each new connection costs BRLTTY a polkit authorization (which
+    leaks a file descriptor in BRLTTY 6.9.1).  Until a display is there, the size
     advertised to the remote NVDA is the fallback size; when the real size is
     known or changes, ``on_dimensions_changed`` is called so that the session
     can push the new ``numCells``/``numCols``/``numRows``, as RDAccess's
@@ -345,16 +352,34 @@ class ReconnectingBrailleDisplay:
                     LOG.warning("BrlAPI connection lost; retrying every %gs", self._retry_interval)
                     self._drop_output()
                 continue
+            output = None
             try:
                 output = self._connect()
+                reported = False
+                if not self._wait_for_display(output):
+                    output.close()
+                    return
             except Exception as error:  # noqa: BLE001 - BrlAPI raises its own exception types.
                 log = LOG.debug if reported else LOG.warning
                 log("cannot connect to BrlAPI, retrying every %gs: %s", self._retry_interval, error)
                 reported = True
+                if output is not None:
+                    output.close()
                 self._stop.wait(self._retry_interval)
                 continue
-            reported = False
             self._install(output)
+
+    def _wait_for_display(self, output: Any) -> bool:
+        """Wait on this connection until BRLTTY has a display; False when stopping."""
+        if output.num_cells > 0:
+            return True
+        LOG.info("BRLTTY has no braille display; waiting for one")
+        while output.num_cells <= 0:
+            if self._stop.wait(self._retry_interval):
+                return False
+            output.refresh_size()
+        LOG.info("braille display ready: %d cells", output.num_cells)
+        return True
 
     def _install(self, output: Any) -> None:
         previous_size = (self.num_cells, self.num_rows)

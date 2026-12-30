@@ -47,6 +47,11 @@ est la traduction de [CHANGELOG.md](CHANGELOG.md), qui fait référence.
 
 ### Corrigé
 
+- Client : tant que BRLTTY tourne sans plage braille, le client garde une seule
+  connexion BrlAPI et y attend une plage, au lieu d'ouvrir une nouvelle
+  connexion toutes les 5 secondes. Avec BRLTTY 6.9.1, qui perd un descripteur
+  de fichier à chaque autorisation polkit, cela finissait par inonder le
+  journal.
 - Serveur : un seul caractère parlé par NVDA (navigation caractère et
   épellation d'Orca) est entouré de `CharacterModeCommand` quand NVDA
   déclare la supporter, pour que le synthétiseur nomme la ponctuation ; les

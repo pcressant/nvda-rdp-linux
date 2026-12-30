@@ -43,6 +43,10 @@ is [CHANGELOG.fr.md](CHANGELOG.fr.md).
 
 ### Fixed
 
+- Client: while BRLTTY runs without a braille display, the client keeps one
+  BrlAPI connection and waits for a display on it, instead of opening a new
+  connection every 5 seconds. With BRLTTY 6.9.1, which leaks a file descriptor
+  at each polkit authorization, this ended up flooding the journal.
 - Server: a single character spoken through NVDA (Orca's character
   navigation and spelling) is wrapped in `CharacterModeCommand` when NVDA
   reports supporting it, so that the synthesizer names punctuation;

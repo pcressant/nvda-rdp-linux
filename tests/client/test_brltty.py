@@ -342,3 +342,83 @@ def test_reconnecting_display_falls_back_until_brlapi_answers() -> None:
         time.sleep(0.01)
     assert output.closed
     display.close()
+
+
+def wait_until(condition) -> None:
+    import time
+
+    deadline = time.monotonic() + 5
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.005)
+
+
+class SizedConnection(FakeConnection):
+    """A BrlAPI connection whose display can appear, or whose BRLTTY can stop."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.size: tuple[int, int] | None = (0, 0)
+        self.reads = 0
+
+    @property
+    def displaySize(self) -> tuple[int, int]:
+        self.reads += 1
+        if self.size is None:
+            raise OSError("BRLTTY stopped")
+        return self.size
+
+
+class CountingApi(FakeApi):
+    def __init__(self) -> None:
+        super().__init__()
+        self.connections: list[SizedConnection] = []
+
+    def Connection(self) -> SizedConnection:
+        self.connections.append(SizedConnection())
+        return self.connections[-1]
+
+
+def waiting_display(api: CountingApi):
+    from nvda_rdp_linux.client.brltty import ReconnectingBrailleDisplay
+
+    display = ReconnectingBrailleDisplay(
+        fallback_cells=40, retry_interval=0.01, connect=lambda: BrlApiOutput(api=api)
+    )
+    display.start()
+    wait_until(lambda: api.connections and api.connections[0].reads >= 5)
+    return display
+
+
+def test_missing_display_is_awaited_on_a_single_connection() -> None:
+    api = CountingApi()
+    display = waiting_display(api)
+    try:
+        assert len(api.connections) == 1
+        assert (display.connected, display.num_cells) == (False, 40)
+
+        api.connections[0].size = (80, 1)
+        wait_until(lambda: display.connected)
+        assert display.num_cells == 80
+        assert len(api.connections) == 1 and not api.connections[0].closed
+    finally:
+        display.close()
+    assert api.connections[0].closed
+
+
+def test_brltty_stopping_while_a_display_is_awaited_reconnects() -> None:
+    api = CountingApi()
+    display = waiting_display(api)
+    try:
+        api.connections[0].size = None
+        wait_until(lambda: len(api.connections) == 2)
+        assert api.connections[0].closed
+    finally:
+        display.close()
+
+
+def test_close_while_a_display_is_awaited_closes_the_connection() -> None:
+    api = CountingApi()
+    display = waiting_display(api)
+    display.close()
+    assert len(api.connections) == 1 and api.connections[0].closed

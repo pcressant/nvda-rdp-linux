@@ -1,3 +1,22 @@
+nvda-rdp-linux (0.5.1) unstable; urgency=medium
+
+  * Client: the protocol version is announced as soon as the client
+    connects, which RDAccess 3.0 on the remote computer requires; RDAccess
+    2.x is still supported.
+  * Client: several RDP sessions at once; the session of the focused window
+    or Remmina tab has speech and braille.
+  * Client: remote speech muted while the RDP client is in the background;
+    local speech silenced when it gets the focus.
+  * Client: one BrlAPI connection kept while BRLTTY has no display.
+  * Client and server: single characters, punctuation included, are named
+    by the synthesizer.
+  * Server: channels opened through GNOME Remote Desktop's channel door
+    when it has one; a peer that stops reading no longer blocks the
+    servers.
+  * --version for nvda-rdp-client and nvda-rdp-settings.
+
+ -- Patrick Cressant <patrick.cressant@gmail.com>  Wed, 30 Dec 2026 18:14:37 +0100
+
 nvda-rdp-linux (0.5.0) unstable; urgency=medium
 
   * Server: NVDA's driver settings, as RDAccess's remote driver: NVDA's

@@ -38,7 +38,7 @@ body:
         distribution, FreeRDP or Remmina, NVDA and RDAccess on Windows, GNOME
         on a server, braille display if braille is involved.
       placeholder: |
-        nvda-rdp-linux 0.5.0
+        nvda-rdp-linux 0.5.1
         Debian forky, xfreerdp3 3.x
         NVDA 2026.2, RDAccess 2.1.0
     validations:

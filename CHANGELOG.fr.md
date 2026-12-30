@@ -7,6 +7,8 @@ est la traduction de [CHANGELOG.md](CHANGELOG.md), qui fait référence.
 
 ## [Non publié]
 
+## [0.5.1] - 2026-12-30
+
 ### Ajouté
 
 - Client : plusieurs sessions RDP à la fois. Seule la première avait la parole
@@ -139,7 +141,8 @@ est la traduction de [CHANGELOG.md](CHANGELOG.md), qui fait référence.
   80, parole distante interrompue quand le client RDP perd le focus,
   reconnexion du greffon, contenu prononcé journalisé en DEBUG seulement.
 
-[Non publié]: https://github.com/pcressant/nvda-rdp-linux/compare/v0.5.0...HEAD
+[Non publié]: https://github.com/pcressant/nvda-rdp-linux/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/pcressant/nvda-rdp-linux/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/pcressant/nvda-rdp-linux/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/pcressant/nvda-rdp-linux/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/pcressant/nvda-rdp-linux/releases/tag/v0.3.0

@@ -14,12 +14,15 @@ from nvda_rdp_linux.client.braille import BrailleProtocolSession
 from nvda_rdp_linux.common.rdaccess import (
     CONNECTION_XON,
     MESSAGE_ATTRIBUTE_VALUE,
+    MESSAGE_PROTOCOL_VERSION,
     encode_json_line,
     legacy_protocol_version_frame,
 )
 
 SPEECH_VERSION = legacy_protocol_version_frame(b"S")
 BRAILLE_VERSION = legacy_protocol_version_frame(b"B")
+# What the client announces right after XON, without waiting for the server.
+CLIENT_VERSION = encode_json_line(MESSAGE_PROTOCOL_VERSION, version=2, channel="NVDA-BRAILLE")
 
 # What the braille session pushes after its version: its default 40 cells.
 BRAILLE_PUSH = [
@@ -45,9 +48,42 @@ def connected_braille(**kwargs) -> tuple[BrailleProtocolSession, list[bytes]]:
     return session, sent
 
 
+def test_client_speaks_first() -> None:
+    # An RDAccess 3.0 server ignores XON and sends nothing before the client's
+    # first message.  XON stays a message of its own, for 2.x servers.
+    sent: list[bytes] = []
+    session = BrailleProtocolSession(send=sent.append)
+    session.connect()
+    assert sent == [CONNECTION_XON, CLIENT_VERSION, *BRAILLE_PUSH]
+
+
+@pytest.mark.parametrize(
+    "server_version", [BRAILLE_VERSION, CLIENT_VERSION], ids=["2.x legacy", "3.0 JSON"]
+)
+def test_server_announcement_is_not_answered(server_version: bytes) -> None:
+    sent: list[bytes] = []
+    session = BrailleProtocolSession(send=sent.append)
+    session.connect()
+    sent.clear()
+    session.feed(server_version)
+    assert sent == []
+
+
+def test_reconnection_does_not_need_a_new_server_announcement() -> None:
+    # The client restarts while FreeRDP keeps the channel open: a 3.0 server
+    # announces its version only once per channel.
+    session, sent = connected_braille()
+    session.disconnect()
+    sent.clear()
+    session.connect()
+    assert sent == [CONNECTION_XON, CLIENT_VERSION, *BRAILLE_PUSH]
+    session.feed(b'{"attribute":"numCells","type":"attribute_request"}\n')
+    assert json.loads(sent[-1])["value"] == 40
+
+
 def test_versions_are_requested_after_negotiation() -> None:
     _session, sent = connected_braille(request_versions=True)
-    assert sent[:5] == [CONNECTION_XON, BRAILLE_VERSION, *BRAILLE_PUSH]
+    assert sent[:5] == [CONNECTION_XON, CLIENT_VERSION, *BRAILLE_PUSH]
     assert [json.loads(payload) for payload in sent[5:]] == [
         {"attribute": "rdAccessVersion", "type": "attribute_request"},
         {"attribute": "nvdaVersion", "type": "attribute_request"},
@@ -63,7 +99,7 @@ def test_version_values_are_recorded() -> None:
 def test_ping_and_stray_line_feeds_are_accepted(caplog: pytest.LogCaptureFixture) -> None:
     session, sent = connected_braille()
     session.feed(b'\n\n{"type":"ping"}\n\n')
-    assert sent == [CONNECTION_XON, BRAILLE_VERSION, *BRAILLE_PUSH]
+    assert sent == [CONNECTION_XON, CLIENT_VERSION, *BRAILLE_PUSH]
     assert "ignoring unsupported" not in caplog.text
 
 
@@ -104,7 +140,6 @@ def test_legacy_v1_server_is_reported(caplog: pytest.LogCaptureFixture) -> None:
     session = BrailleProtocolSession(send=sent.append)
     session.connect()
     session.feed(BRAILLE_VERSION[:-1] + b"\x01")
-    assert sent == [CONNECTION_XON]
     assert "RDAccess 1.x" in caplog.text
 
 
@@ -121,5 +156,5 @@ def test_speech_legacy_frame_on_braille_channel_is_garbage(
 ) -> None:
     session, sent = connected_braille()
     session.feed(SPEECH_VERSION)
-    assert sent == [CONNECTION_XON, BRAILLE_VERSION, *BRAILLE_PUSH]
+    assert sent == [CONNECTION_XON, CLIENT_VERSION, *BRAILLE_PUSH]
     assert "discarding invalid" in caplog.text

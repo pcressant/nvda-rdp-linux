@@ -7,11 +7,14 @@ from nvda_rdp_linux.client.braille import BrailleProtocolSession
 from nvda_rdp_linux.common.rdaccess import (
     CONNECTION_XON,
     MESSAGE_ATTRIBUTE_VALUE,
+    MESSAGE_PROTOCOL_VERSION,
     encode_json_line,
     legacy_protocol_version_frame,
 )
 
 PROTOCOL_VERSION_2_LEGACY = legacy_protocol_version_frame(b"B")
+# What the client announces right after XON, without waiting for the server.
+CLIENT_VERSION = encode_json_line(MESSAGE_PROTOCOL_VERSION, version=2, channel="NVDA-BRAILLE")
 
 FIXTURES = (
     Path(__file__).parents[1] / "fixtures" / "rdaccess-v2-2da84e8496519cf23614c0cfb3ace61ee0f9cd95"
@@ -36,7 +39,7 @@ def test_real_braille_legacy_protocol_version_is_answered() -> None:
     session = BrailleProtocolSession(send=sent.append)
     session.connect()
     session.feed(fixture_bytes("braille-server-protocol-version-v1.hex"))
-    assert sent == [CONNECTION_XON, PROTOCOL_VERSION_2_LEGACY, *pushed_dimensions()]
+    assert sent == [CONNECTION_XON, CLIENT_VERSION, *pushed_dimensions()]
 
 
 def test_dimensions_are_pushed_without_a_request() -> None:
@@ -45,7 +48,7 @@ def test_dimensions_are_pushed_without_a_request() -> None:
     session = BrailleProtocolSession(send=sent.append, num_cells=32, num_rows=1)
     session.connect()
     session.feed(PROTOCOL_VERSION_2_LEGACY)
-    assert sent == [CONNECTION_XON, PROTOCOL_VERSION_2_LEGACY, *pushed_dimensions(32)]
+    assert sent == [CONNECTION_XON, CLIENT_VERSION, *pushed_dimensions(32)]
 
 
 def test_braille_dimensions_are_advertised_in_json_mode() -> None:
@@ -57,7 +60,7 @@ def test_braille_dimensions_are_advertised_in_json_mode() -> None:
         session.feed(
             json.dumps({"attribute": attribute, "type": "attribute_request"}).encode() + b"\n"
         )
-    assert sent[:5] == [CONNECTION_XON, PROTOCOL_VERSION_2_LEGACY, *pushed_dimensions()]
+    assert sent[:5] == [CONNECTION_XON, CLIENT_VERSION, *pushed_dimensions()]
     assert [json.loads(payload) for payload in sent[5:]] == [
         {"attribute": "numCells", "value": 40, "type": "attribute_value"},
         {"attribute": "numRows", "value": 1, "type": "attribute_value"},
@@ -74,7 +77,7 @@ def test_real_legacy_requests_during_json_transition_are_answered() -> None:
     session.feed(fixture_bytes("braille-server-num-rows-request-v1.hex")[7:])
     session.feed(fixture_bytes("braille-server-num-cols-request-v1.hex"))
     session.feed(b'{"version":2,"channel":"NVDA-BRAILLE","type":"protocol_version"}\n')
-    assert sent[:5] == [CONNECTION_XON, PROTOCOL_VERSION_2_LEGACY, *pushed_dimensions()]
+    assert sent[:5] == [CONNECTION_XON, CLIENT_VERSION, *pushed_dimensions()]
     assert [json.loads(payload) for payload in sent[5:]] == [
         {"attribute": "numRows", "value": 1, "type": "attribute_value"},
         {"attribute": "numCols", "value": 40, "type": "attribute_value"},
@@ -88,7 +91,7 @@ def test_reconnect_recovers_when_server_sends_attribute_before_version() -> None
 
     session.feed(fixture_bytes("braille-server-num-rows-request-v1.hex"))
 
-    assert sent[:5] == [CONNECTION_XON, PROTOCOL_VERSION_2_LEGACY, *pushed_dimensions()]
+    assert sent[:5] == [CONNECTION_XON, CLIENT_VERSION, *pushed_dimensions()]
     assert json.loads(sent[5]) == {
         "attribute": "numRows",
         "value": 1,
@@ -147,7 +150,7 @@ def test_gesture_map_is_not_fabricated(caplog) -> None:
     session.connect()
     session.feed(PROTOCOL_VERSION_2_LEGACY)
     session.feed(b'{"attribute":"gestureMap","type":"attribute_request"}\n')
-    assert sent == [CONNECTION_XON, PROTOCOL_VERSION_2_LEGACY, *pushed_dimensions()]
+    assert sent == [CONNECTION_XON, CLIENT_VERSION, *pushed_dimensions()]
     assert "ignoring gestureMap request" in caplog.text
 
 
@@ -165,10 +168,10 @@ def test_braille_reconnect_sends_xon_and_resets_partial_json() -> None:
 
     assert sent == [
         CONNECTION_XON,
-        PROTOCOL_VERSION_2_LEGACY,
+        CLIENT_VERSION,
         *pushed_dimensions(),
         CONNECTION_XON,
-        PROTOCOL_VERSION_2_LEGACY,
+        CLIENT_VERSION,
         *pushed_dimensions(),
     ]
 
@@ -192,11 +195,12 @@ def test_gestures_are_sent_as_braille_input() -> None:
     sent: list[bytes] = []
     session = BrailleProtocolSession(send=sent.append)
     session.connect()
+    sent.clear()
     session.send_gesture(BrailleGesture("brltty", "route", "bm", routing_index=5))
     session.send_gesture(
         BrailleGesture("brltty", "passdots", "bm", dots=0b11, space=True, is_braille_input=True)
     )
-    assert [json.loads(payload) for payload in sent[1:]] == [
+    assert [json.loads(payload) for payload in sent] == [
         {
             "source": "brltty",
             "id": "route",

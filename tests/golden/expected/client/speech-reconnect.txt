@@ -9,13 +9,13 @@ startup:
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:deactivate"]}
 step 1: {"connect": "speech"}
   speech <- {"hex": "11"}
+  speech <- {"text": "{\"version\": 2, \"channel\": \"NVDA-SPEECH\", \"type\": \"protocol_version\"}\n"}
+  speech <- {"text": "{\"attribute\": \"rdAccessVersion\", \"type\": \"attribute_request\"}\n"}
+  speech <- {"text": "{\"attribute\": \"nvdaVersion\", \"type\": \"attribute_request\"}\n"}
   speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
   trace {"src": "ssip", "call": "set_spelling", "args": [false]}
   trace {"src": "ssip", "call": "speak", "args": ["Parole distante connectée", false, null]}
 step 2: {"send": "speech", "fixture": "server-protocol-version-v1.hex"}
-  speech <- {"hex": "53 40 12 00 60 70 72 6f 74 6f 63 6f 6c 56 65 72 73 69 6f 6e 60 02"}
-  speech <- {"text": "{\"attribute\": \"rdAccessVersion\", \"type\": \"attribute_request\"}\n"}
-  speech <- {"text": "{\"attribute\": \"nvdaVersion\", \"type\": \"attribute_request\"}\n"}
   speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
 step 3: {"send": "speech", "fixture": "server-protocol-version-v2-jsonl.hex"}
   speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
@@ -33,13 +33,13 @@ step 6: {"disconnect": "speech"}
   trace {"src": "ssip", "call": "speak", "args": ["Parole distante déconnectée", false, null]}
 step 7: {"connect": "speech"}
   speech <- {"hex": "11"}
+  speech <- {"text": "{\"version\": 2, \"channel\": \"NVDA-SPEECH\", \"type\": \"protocol_version\"}\n"}
+  speech <- {"text": "{\"attribute\": \"rdAccessVersion\", \"type\": \"attribute_request\"}\n"}
+  speech <- {"text": "{\"attribute\": \"nvdaVersion\", \"type\": \"attribute_request\"}\n"}
   speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
   trace {"src": "ssip", "call": "set_spelling", "args": [false]}
   trace {"src": "ssip", "call": "speak", "args": ["Parole distante connectée", false, null]}
 step 8: {"send": "speech", "fixture": "server-protocol-version-v1.hex"}
-  speech <- {"hex": "53 40 12 00 60 70 72 6f 74 6f 63 6f 6c 56 65 72 73 69 6f 6e 60 02"}
-  speech <- {"text": "{\"attribute\": \"rdAccessVersion\", \"type\": \"attribute_request\"}\n"}
-  speech <- {"text": "{\"attribute\": \"nvdaVersion\", \"type\": \"attribute_request\"}\n"}
   speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
 step 9: {"send": "speech", "fixture": "server-protocol-version-v2-jsonl.hex"}
   speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}

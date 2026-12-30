@@ -1,0 +1,13 @@
+{
+  "description": "RDAccess 3.0 server (synthetic): silent until the client announces its version, then JSON only; it does not announce its version again when the client reconnects on the same channel.",
+  "args": ["--no-braille", "--language", "fr_FR"],
+  "steps": [
+    {"connect": "speech"},
+    {"send": "speech", "json": [{"version": 2, "channel": "NVDA-SPEECH", "type": "protocol_version"}]},
+    {"send": "speech", "fixture": "server-language-request-v2-jsonl.hex"},
+    {"send": "speech", "fixture": "first-speak-v2-jsonl.hex"},
+    {"disconnect": "speech"},
+    {"connect": "speech"},
+    {"send": "speech", "fixture": "first-speak-v2-jsonl.hex"}
+  ]
+}

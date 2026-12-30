@@ -47,6 +47,10 @@ est la traduction de [CHANGELOG.md](CHANGELOG.md), qui fait référence.
 
 ### Corrigé
 
+- Client : la parole et le braille négocient avec RDAccess 3.0 sur l'ordinateur
+  distant. Son serveur n'envoie rien avant le premier message du client ; le
+  client annonce donc sa version du protocole dès la connexion, au lieu
+  d'attendre celle du serveur. RDAccess 2.x reste pris en charge.
 - Client : tant que BRLTTY tourne sans plage braille, le client garde une seule
   connexion BrlAPI et y attend une plage, au lieu d'ouvrir une nouvelle
   connexion toutes les 5 secondes. Avec BRLTTY 6.9.1, qui perd un descripteur

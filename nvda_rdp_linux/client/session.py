@@ -32,7 +32,6 @@ from ..common.rdaccess import (
     LegacyFrame,
     StreamDecoder,
     encode_json_line,
-    legacy_protocol_version_frame,
     parse_legacy_attribute,
 )
 
@@ -65,22 +64,25 @@ class RdAccessSession:
         self._request_versions = request_versions
         self._on_caps_lock_toggle = on_caps_lock_toggle
         self._stream = StreamDecoder(self.DRIVER_TYPE)
-        self._version_sent = False
         self._send_lock = threading.Lock()
         self._connected = False
         self.peer_versions: dict[str, object] = {}
 
-    @property
-    def legacy_protocol_version(self) -> bytes:
-        return legacy_protocol_version_frame(self.DRIVER_TYPE)
-
     def connect(self) -> None:
-        """Start one protocol connection over the configured byte transport."""
+        """Start one protocol connection over the configured byte transport.
+
+        The client speaks first, as RDAccess 3.0's does (rdAccess@fa93578:
+        addon/globalPlugins/rdAccess/handlers/_remoteHandler.py:77-82).  A 2.x
+        server connects on a message that is exactly XON.  A 3.0 server ignores
+        XON, sends nothing before the client's first message, and announces its
+        version only once per channel: never wait for its announcement.
+        """
         if self._connected:
             raise RuntimeError(f"RDAccess {self.KIND} session is already connected")
         self._connected = True
         if self._send_payload(CONNECTION_XON):
             LOG.info("sent %s connection XON 0x11 via transport", self.KIND)
+        self._announce_protocol_version()
 
     def disconnect(self) -> None:
         self._connected = False
@@ -91,7 +93,6 @@ class RdAccessSession:
                 self.KIND,
             )
         self._stream.clear()
-        self._version_sent = False
         self.peer_versions.clear()
 
     def feed(self, payload: bytes) -> None:
@@ -110,7 +111,7 @@ class RdAccessSession:
                 # The client decoder recognises no connection bytes.
                 self._handle_message(item)
 
-    # Legacy negotiation
+    # Negotiation; RDAccess 2.x servers open it with legacy frames
 
     def _handle_legacy_frame(self, command: int, payload: bytes) -> None:
         if command != LEGACY_COMMAND_ATTRIBUTE or not payload.startswith(
@@ -133,29 +134,19 @@ class RdAccessSession:
         if attribute == ATTRIBUTE_PROTOCOL_VERSION and value:
             version = int.from_bytes(value, "little")
             LOG.info("received legacy %s protocolVersion=%d", self.KIND, version)
-            if version >= PROTOCOL_VERSION:
-                self._announce_protocol_version()
-            else:
+            if version < PROTOCOL_VERSION:
                 LOG.error("RDAccess 1.x (protocol version %d) is not supported", version)
         elif not value:
             LOG.info("received legacy %s attribute_request(%s)", self.KIND, attribute)
-            if not self._version_sent:
-                LOG.warning(
-                    "received legacy %s attribute before version announcement; "
-                    "advertising protocolVersion=2",
-                    self.KIND,
-                )
-                self._announce_protocol_version()
             self._handle_attribute_request(attribute)
         else:
             LOG.warning("ignoring legacy %s attribute value for %r", self.KIND, attribute)
 
     def _announce_protocol_version(self) -> None:
-        if self._version_sent:
-            return
-        self._version_sent = True
-        if self._send_payload(self.legacy_protocol_version):
-            LOG.info("sent legacy %s protocolVersion=2", self.KIND)
+        if self.send_message(
+            MESSAGE_PROTOCOL_VERSION, version=PROTOCOL_VERSION, channel=self.CHANNEL_NAME
+        ):
+            LOG.info("sent %s JSON protocol version=%d", self.KIND, PROTOCOL_VERSION)
         self._after_protocol_version()
         if self._request_versions:
             for attribute in (ATTRIBUTE_RDACCESS_VERSION, ATTRIBUTE_NVDA_VERSION):

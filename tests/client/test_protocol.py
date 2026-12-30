@@ -10,10 +10,17 @@ from nvda_rdp_linux.client.protocol import (
     ProtocolSession,
     render_sequence,
 )
-from nvda_rdp_linux.common.rdaccess import CONNECTION_XON, legacy_protocol_version_frame
+from nvda_rdp_linux.common.rdaccess import (
+    CONNECTION_XON,
+    MESSAGE_PROTOCOL_VERSION,
+    encode_json_line,
+    legacy_protocol_version_frame,
+)
 from nvda_rdp_linux.common.speech import Prosody
 
 PROTOCOL_VERSION_2_LEGACY = legacy_protocol_version_frame(b"S")
+# What the client announces right after XON, without waiting for the server.
+CLIENT_VERSION = encode_json_line(MESSAGE_PROTOCOL_VERSION, version=2, channel="NVDA-SPEECH")
 
 FIXTURES = (
     Path(__file__).parents[1] / "fixtures" / "rdaccess-v2-2da84e8496519cf23614c0cfb3ace61ee0f9cd95"
@@ -141,7 +148,7 @@ def test_indexes_are_sent_only_when_speech_finishes() -> None:
     session.connect()
     session.feed(PROTOCOL_VERSION_2_LEGACY)
     session.feed(b'{"type":"speak","sequence":["mot",["IndexCommand",{"index":7}]]}\n')
-    assert sent == [CONNECTION_XON, PROTOCOL_VERSION_2_LEGACY]
+    assert sent == [CONNECTION_XON, CLIENT_VERSION]
 
     output.done_callbacks[-1]()
 
@@ -266,7 +273,7 @@ def test_real_handshake_and_speak_fixture() -> None:
     session.feed(PROTOCOL_VERSION_2_LEGACY)
     session.feed(fixture_bytes("server-protocol-version-v2-jsonl.hex"))
     session.feed(fixture_bytes("first-speak-v2-jsonl.hex"))
-    assert sent == [CONNECTION_XON, PROTOCOL_VERSION_2_LEGACY]
+    assert sent == [CONNECTION_XON, CLIENT_VERSION]
     assert output.spoken == [("Bureau  fenêtre", False)]
 
 
@@ -279,7 +286,7 @@ def test_language_request_sends_json_attribute_value() -> None:
     session.feed(fixture_bytes("server-language-request-v2-jsonl.hex"))
     assert sent == [
         CONNECTION_XON,
-        PROTOCOL_VERSION_2_LEGACY,
+        CLIENT_VERSION,
         b'{"attribute": "language", "value": "fr", "type": "attribute_value"}\n',
     ]
 
@@ -293,7 +300,7 @@ def test_real_supported_commands_request_sends_implemented_commands() -> None:
     session.feed(fixture_bytes("server-supported-commands-v2-jsonl.hex"))
     assert sent == [
         CONNECTION_XON,
-        PROTOCOL_VERSION_2_LEGACY,
+        CLIENT_VERSION,
         (
             b'{"attribute": "supportedCommands", "value": '
             b'["BreakCommand", "CharacterModeCommand", "IndexCommand", "LangChangeCommand", '
@@ -349,9 +356,9 @@ def test_disconnect_discards_fragment_and_allows_reconnect() -> None:
     assert output.spoken == [("fresh", False)]
     assert sent == [
         CONNECTION_XON,
-        PROTOCOL_VERSION_2_LEGACY,
+        CLIENT_VERSION,
         CONNECTION_XON,
-        PROTOCOL_VERSION_2_LEGACY,
+        CLIENT_VERSION,
     ]
 
 

@@ -9,6 +9,9 @@ startup:
   trace {"src": "atspi", "call": "registerEventListener", "args": ["window:deactivate"]}
 step 1: {"connect": "speech"}
   speech <- {"hex": "11"}
+  speech <- {"text": "{\"version\": 2, \"channel\": \"NVDA-SPEECH\", \"type\": \"protocol_version\"}\n"}
+  speech <- {"text": "{\"attribute\": \"rdAccessVersion\", \"type\": \"attribute_request\"}\n"}
+  speech <- {"text": "{\"attribute\": \"nvdaVersion\", \"type\": \"attribute_request\"}\n"}
   speech <- {"text": "{\"attribute\": \"language\", \"value\": \"fr_FR\", \"type\": \"attribute_value\"}\n"}
 step 2: {"disconnect": "speech"}
 shutdown:

@@ -1,5 +1,5 @@
 {
-  "description": "A legacy attribute request before the protocol version announcement triggers the announcement.",
+  "description": "A legacy attribute request received before the server's protocol version announcement is answered.",
   "args": [
     "--no-braille",
     "--language",

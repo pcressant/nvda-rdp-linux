@@ -43,6 +43,10 @@ is [CHANGELOG.fr.md](CHANGELOG.fr.md).
 
 ### Fixed
 
+- Client: speech and braille negotiate with RDAccess 3.0 on the remote computer.
+  Its server sends nothing before the client's first message, so the client now
+  announces its protocol version as soon as it connects, instead of waiting for
+  the server's. RDAccess 2.x is still supported.
 - Client: while BRLTTY runs without a braille display, the client keeps one
   BrlAPI connection and waits for a display on it, instead of opening a new
   connection every 5 seconds. With BRLTTY 6.9.1, which leaks a file descriptor

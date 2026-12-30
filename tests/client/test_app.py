@@ -73,6 +73,8 @@ def test_sessions_are_served_together_and_fail_alone(
             frames = [receive_frames(client) for client in (first, second)]
             # The connection of each one is answered while the others are open.
             assert [next(received) for received in frames] == [b"\x11", b"\x11"]
+            for received in frames:
+                assert json.loads(next(received))["type"] == "protocol_version"
             send_frame(broken, b"bug")
             assert notifier.disconnected.acquire(timeout=5)
             for client, received in zip((second, first), reversed(frames), strict=True):

@@ -10,13 +10,15 @@ dans [docs/packaging.fr.md](docs/packaging.fr.md). La page de référence de la
 commande est `nvda-rdp-client(1)`.
 
 Le client implémente le côté client de RDAccess 2.0.5 (publié le
-15 octobre 2026). Historique de validation :
+15 octobre 2026) et négocie avec les serveurs RDAccess 2.x et 3.0. Historique de validation :
 
 * les captures de protocole de `tests/fixtures/` viennent de RDAccess 2.0.0,
   commit `2da84e8496519cf23614c0cfb3ace61ee0f9cd95` ;
 * de vraies sessions avec RDAccess 2.0.4 et NVDA 2026.2 ont confirmé la
   parole, l'affichage braille, les touches de la plage et le routage, les sons
   de NVDA, Remmina et le service client unique ;
+* la négociation avec RDAccess 3.0 suit son code source (`fa93578`) et n'est
+  couverte que par des tests automatiques, pas encore par une vraie session ;
 * la gestion des paramètres du pilote, la synchronisation du verrouillage des
   majuscules, la saisie au clavier braille et `pause_speech` ne sont couvertes
   que par des tests unitaires.
@@ -56,9 +58,9 @@ Debian. Le client écoute pour les deux, dans `$XDG_RUNTIME_DIR/rdaccess/` et
 
 Le canal ne contient aucune logique RDAccess et ne produit aucun octet de
 niveau applicatif. Il transporte les données dans les deux sens. Il se reconnecte à la socket du
-client quand celui-ci redémarre pendant une session. Le client Python envoie XON à chaque connexion,
-puis mène la négociation `protocolVersion=2` et les réponses propres à chaque
-canal.
+client quand celui-ci redémarre pendant une session. À chaque connexion, le client Python
+envoie XON, puis sa version du protocole sans attendre le serveur, ce qu'exige
+RDAccess 3.0 ; il gère ensuite les réponses propres à chaque canal.
 
 Fichiers principaux :
 
@@ -648,14 +650,14 @@ Sortie attendue quand tout va bien :
 Vérifier le protocole et le chemin de la parole :
 
 ```bash
-rg -n 'sent legacy speech|sent speech attribute|server speech|submitting speech|accepted speak|accepted cancel|playing|unsupported' \
+rg -n 'sent speech JSON|sent speech attribute|server speech|submitting speech|accepted speak|accepted cancel|playing|unsupported' \
   logs/nvda-rdp-client.log
 ```
 
 Sortie typique quand tout va bien :
 
 ```text
-sent legacy speech protocolVersion=2
+sent speech JSON protocol version=2
 sent speech attribute language='fr_FR'
 server speech rdAccessVersion='2.0.5'
 submitting speech text='Bureau  fenêtre'

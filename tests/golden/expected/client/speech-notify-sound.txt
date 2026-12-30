@@ -10,6 +10,9 @@ startup:
 step 1: {"connect": "speech", "barrier": false}
 step 2: {"settle": true}
   speech <- {"hex": "11"}
+  speech <- {"text": "{\"version\": 2, \"channel\": \"NVDA-SPEECH\", \"type\": \"protocol_version\"}\n"}
+  speech <- {"text": "{\"attribute\": \"rdAccessVersion\", \"type\": \"attribute_request\"}\n"}
+  speech <- {"text": "{\"attribute\": \"nvdaVersion\", \"type\": \"attribute_request\"}\n"}
   trace {"src": "player", "call": "play", "args": [[], 8, "134e30ea8a5b935c968749f597ead9cf8fc19f1f1d55c6f8eb9fbbe458241888"]}
 step 3: {"disconnect": "speech"}
   trace {"src": "player", "call": "play", "args": [[], 8, "228355d3524ddd08a1c0d24a6686941fdd3dad22c968765cc8d8fd447ff24ee4"]}

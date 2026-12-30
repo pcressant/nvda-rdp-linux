@@ -8,13 +8,15 @@ The French translation of this guide is [run.fr.md](run.fr.md); the reference
 page of the command is `nvda-rdp-client(1)`.
 
 The client implements the client side of RDAccess 2.0.5 (released
-2026-10-15). Validation history:
+2026-10-15) and negotiates with RDAccess 2.x and 3.0 servers. Validation history:
 
 * the protocol captures in `tests/fixtures/` come from RDAccess 2.0.0, commit
   `2da84e8496519cf23614c0cfb3ace61ee0f9cd95`;
 * real sessions against RDAccess 2.0.4 with NVDA 2026.2 confirmed speech,
   braille output, braille display keys and routing, NVDA sounds, Remmina and
   the single client service;
+* the RDAccess 3.0 handshake follows its source (`fa93578`) and is covered by
+  automated tests only, not yet by a real session;
 * driver settings management, Caps Lock synchronization, braille keyboard input
   and `pause_speech` are covered by unit tests only.
 
@@ -44,7 +46,7 @@ The FreeRDP channel handles the DVCs and IPC transport. The Python client proces
 
 There are two implementations, with the same frames: FreeRDP's own `rdaccess` channel (`channels/rdaccess` in FreeRDP), used by the Nix packages, and this project's `nvda-rdp-dvc` plugin, used by the Arch Linux and Debian packages. The client listens for both, in `$XDG_RUNTIME_DIR/rdaccess/` and `$XDG_RUNTIME_DIR/nvda-rdp-linux/`, and serves one connection at a time per DVC.
 
-The channel contains no RDAccess logic and generates no application-level bytes. It transports payloads in both directions. It reconnects to the client socket when the client restarts during a session. The Python client sends XON on each connection, then handles the `protocolVersion=2` handshake and channel-specific responses.
+The channel contains no RDAccess logic and generates no application-level bytes. It transports payloads in both directions. It reconnects to the client socket when the client restarts during a session. On each connection the Python client sends XON, then its protocol version without waiting for the server, which RDAccess 3.0 requires; it then handles the channel-specific responses.
 
 Main files:
 
@@ -550,14 +552,14 @@ Expected healthy output:
 Check the protocol and speech path:
 
 ```bash
-rg -n 'sent legacy speech|sent speech attribute|server speech|submitting speech|accepted speak|accepted cancel|playing|unsupported' \
+rg -n 'sent speech JSON|sent speech attribute|server speech|submitting speech|accepted speak|accepted cancel|playing|unsupported' \
   logs/nvda-rdp-client.log
 ```
 
 Typical healthy output:
 
 ```text
-sent legacy speech protocolVersion=2
+sent speech JSON protocol version=2
 sent speech attribute language='fr_FR'
 server speech rdAccessVersion='2.0.5'
 submitting speech text='Bureau  fenêtre'

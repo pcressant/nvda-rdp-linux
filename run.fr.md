@@ -17,8 +17,9 @@ Le client implémente le côté client de RDAccess 2.0.5 (publié le
 * de vraies sessions avec RDAccess 2.0.4 et NVDA 2026.2 ont confirmé la
   parole, l'affichage braille, les touches de la plage et le routage, les sons
   de NVDA, Remmina et le service client unique ;
-* la négociation avec RDAccess 3.0 suit son code source (`fa93578`) et n'est
-  couverte que par des tests automatiques, pas encore par une vraie session ;
+* de vraies sessions de la version 0.5.1 avec RDAccess 2.1 et 3.0 ont confirmé
+  la parole et le braille, et leur retour après un redémarrage du service
+  client pendant la session ;
 * la gestion des paramètres du pilote, la synchronisation du verrouillage des
   majuscules, la saisie au clavier braille et `pause_speech` ne sont couvertes
   que par des tests unitaires.

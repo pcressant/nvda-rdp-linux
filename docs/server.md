@@ -43,6 +43,11 @@ rows, model-specific gestures, NVDA's voices in Orca, pause at a sentence
 mark, sound icons, languages and breaks within a message) are covered by the
 golden tests but have not each been checked in a real session.
 
+Version 0.5.1 was checked in real sessions on NixOS with GNOME Remote Desktop
+51.1, from Windows with NVDA and RDAccess and from Linux with
+`nvda-rdp-client`: speech and braille worked on the remote login screen and in
+the user's session.
+
 ## Requirements
 
 * GNOME 49 or later: GDM, GNOME Remote Desktop and Orca. From GNOME 49 on,

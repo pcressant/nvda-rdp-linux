@@ -50,6 +50,11 @@ une marque de phrase, icônes sonores, langues et pauses dans un message) sont
 couverts par les tests golden, mais n'ont pas tous été vérifiés en vraie
 session.
 
+La version 0.5.1 a été vérifiée en vraie session sous NixOS avec GNOME Remote
+Desktop 51.1, depuis Windows avec NVDA et RDAccess et depuis Linux avec
+`nvda-rdp-client` : la parole et le braille ont fonctionné sur l'écran de
+connexion à distance et dans la session de l'utilisateur.
+
 ## Prérequis
 
 * GNOME 49 ou plus récent : GDM, GNOME Remote Desktop et Orca. Depuis

@@ -15,8 +15,9 @@ The client implements the client side of RDAccess 2.0.5 (released
 * real sessions against RDAccess 2.0.4 with NVDA 2026.2 confirmed speech,
   braille output, braille display keys and routing, NVDA sounds, Remmina and
   the single client service;
-* the RDAccess 3.0 handshake follows its source (`fa93578`) and is covered by
-  automated tests only, not yet by a real session;
+* real sessions of version 0.5.1 against RDAccess 2.1 and 3.0 confirmed speech
+  and braille, and their return after a restart of the client service during
+  the session;
 * driver settings management, Caps Lock synchronization, braille keyboard input
   and `pause_speech` are covered by unit tests only.
 

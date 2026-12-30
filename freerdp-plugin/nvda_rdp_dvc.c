@@ -492,7 +492,9 @@ static UINT plugin_terminated(IWTSPlugin *plugin_interface) {
   return CHANNEL_RC_OK;
 }
 
+// FreeRDP looks this function up in the library: it must be exported.
 FREERDP_ENTRY_POINT(
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     UINT VCAPITYPE DVCPluginEntry(IDRDYNVC_ENTRY_POINTS *entry_points)) {
   static const char plugin_name[] = "nvda-rdp-dvc";
   NvdaRdpPlugin *plugin = NULL;
